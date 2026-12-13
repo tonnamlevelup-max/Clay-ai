@@ -1,0 +1,231 @@
+import Foundation
+import AVFoundation
+import Speech
+import SwiftUI
+import WebKit
+
+// MARK: - Speech to text (voice input)
+
+final class SpeechRecognizer: ObservableObject {
+    @Published var transcript = ""
+    @Published var isRecording = false
+    @Published var errorMessage: String?
+
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var recognizer: SFSpeechRecognizer?
+
+    func start(localeIdentifier: String = "th-TH") {
+        guard !isRecording else { return }
+        errorMessage = nil
+        SFSpeechRecognizer.requestAuthorization { [weak self] status in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard status == .authorized else {
+                    self.errorMessage = "ยังไม่ได้อนุญาตการรู้จำเสียง เปิดได้ที่ ตั้งค่า → Clay"
+                    return
+                }
+                AVAudioApplication.requestRecordPermission { granted in
+                    DispatchQueue.main.async {
+                        if granted {
+                            self.begin(localeIdentifier: localeIdentifier)
+                        } else {
+                            self.errorMessage = "ยังไม่ได้อนุญาตไมโครโฟน เปิดได้ที่ ตั้งค่า → Clay"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func begin(localeIdentifier: String) {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+
+            let maybeRec = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)) ?? SFSpeechRecognizer()
+            guard let rec = maybeRec, rec.isAvailable else {
+                errorMessage = "ตอนนี้ใช้การรู้จำเสียงไม่ได้ ลองใหม่อีกครั้ง"
+                return
+            }
+            recognizer = rec
+
+            let req = SFSpeechAudioBufferRecognitionRequest()
+            req.shouldReportPartialResults = true
+            request = req
+
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            input.removeTap(onBus: 0)
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+                req.append(buffer)
+            }
+            engine.prepare()
+            try engine.start()
+
+            transcript = ""
+            isRecording = true
+
+            task = rec.recognitionTask(with: req) { [weak self] result, error in
+                DispatchQueue.main.async {
+                    guard let self = self, self.isRecording else { return }
+                    if let result = result {
+                        self.transcript = result.bestTranscription.formattedString
+                        if result.isFinal { self.stop() }
+                    } else if error != nil {
+                        self.stop()
+                    }
+                }
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            stop()
+        }
+    }
+
+    func stop() {
+        if engine.isRunning {
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+        }
+        request?.endAudio()
+        request = nil
+        task?.cancel()
+        task = nil
+        isRecording = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+// MARK: - Text to speech (read aloud)
+
+final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+    static let shared = Speaker()
+
+    @Published var speakingID: UUID?
+    private let synth = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    func toggle(id: UUID, text: String) {
+        if speakingID == id {
+            synth.stopSpeaking(at: .immediate)
+            speakingID = nil
+            return
+        }
+        synth.stopSpeaking(at: .immediate)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        try? AVAudioSession.sharedInstance().setActive(true)
+
+        let clean = Self.plainText(text)
+        let utterance = AVSpeechUtterance(string: clean)
+        utterance.voice = AVSpeechSynthesisVoice(language: Self.containsThai(clean) ? "th-TH" : "en-US")
+        speakingID = id
+        synth.speak(utterance)
+    }
+
+    func stop() {
+        synth.stopSpeaking(at: .immediate)
+        speakingID = nil
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.speakingID = nil }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async {
+            if !self.synth.isSpeaking { self.speakingID = nil }
+        }
+    }
+
+    private static func containsThai(_ s: String) -> Bool {
+        s.unicodeScalars.contains { $0.value >= 0x0E00 && $0.value <= 0x0E7F }
+    }
+
+    /// Removes code blocks and Markdown symbols so the voice sounds natural.
+    private static func plainText(_ s: String) -> String {
+        var out: [String] = []
+        var inCode = false
+        for line in ArtifactParser.stripArtifacts(s).components(separatedBy: "\n") {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                inCode.toggle()
+                continue
+            }
+            if inCode { continue }
+            out.append(line)
+        }
+        var text = out.joined(separator: "\n")
+        for symbol in ["**", "__", "`", "#", ">", "|", "* ", "- "] {
+            text = text.replacingOccurrences(of: symbol, with: symbol.hasSuffix(" ") ? " " : "")
+        }
+        return text
+    }
+}
+
+// MARK: - HTML / SVG preview (lightweight "artifacts")
+
+struct WebPreview: UIViewRepresentable {
+    let html: String
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        uiView.loadHTMLString(html, baseURL: nil)
+    }
+}
+
+struct PreviewSheet: View {
+    let code: String
+    let language: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var document: String {
+        let lang = language.lowercased()
+        if lang == "svg" || (lang != "html" && code.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<svg")) {
+            return """
+            <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>html,body{margin:0;height:100%;display:flex;align-items:center;justify-content:center;background:#fff}svg{max-width:100%;height:auto}</style>
+            </head><body>\(code)</body></html>
+            """
+        }
+        if code.lowercased().contains("<html") || code.lowercased().contains("<!doctype") {
+            return code
+        }
+        return """
+        <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+        <body>\(code)</body></html>
+        """
+    }
+
+    var body: some View {
+        NavigationStack {
+            WebPreview(html: document)
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle("พรีวิว")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("ปิด") { dismiss() }
+                    }
+                    ToolbarItem(placement: .topBarLeading) {
+                        ShareLink(item: code) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                    }
+                }
+        }
+    }
+}

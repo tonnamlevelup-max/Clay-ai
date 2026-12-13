@@ -1,0 +1,210 @@
+import Foundation
+
+enum Role: String, Codable {
+    case user
+    case assistant
+}
+
+struct ImageAttachment: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var fileName: String
+    var mediaType: String = "image/jpeg"
+}
+
+/// A PDF or plain-text file attached to a message.
+struct FileAttachment: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var storedName: String
+    var displayName: String
+    var mediaType: String
+    var isText: Bool
+    var size: Int
+
+    var isPDF: Bool { mediaType == "application/pdf" }
+}
+
+struct SourceLink: Identifiable, Codable, Hashable {
+    var title: String
+    var url: String
+    var id: String { url }
+
+    var host: String {
+        URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "") ?? url
+    }
+}
+
+struct ChatMessage: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var role: Role
+    var text: String
+    var thinking: String = ""
+    var images: [ImageAttachment] = []
+    var files: [FileAttachment] = []
+    var sources: [SourceLink] = []
+    var searchQueries: [String] = []
+    var isError: Bool = false
+    var modelName: String = ""
+    var createdAt: Date = Date()
+
+    enum CodingKeys: String, CodingKey {
+        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt
+    }
+}
+
+extension ChatMessage {
+    /// Tolerant decoding so chats saved by older versions still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(role: try c.decode(Role.self, forKey: .role),
+                  text: try c.decodeIfPresent(String.self, forKey: .text) ?? "")
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        thinking = try c.decodeIfPresent(String.self, forKey: .thinking) ?? ""
+        images = try c.decodeIfPresent([ImageAttachment].self, forKey: .images) ?? []
+        files = try c.decodeIfPresent([FileAttachment].self, forKey: .files) ?? []
+        sources = try c.decodeIfPresent([SourceLink].self, forKey: .sources) ?? []
+        searchQueries = try c.decodeIfPresent([String].self, forKey: .searchQueries) ?? []
+        isError = try c.decodeIfPresent(Bool.self, forKey: .isError) ?? false
+        modelName = try c.decodeIfPresent(String.self, forKey: .modelName) ?? ""
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    }
+}
+
+struct Conversation: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var title: String = "แชตใหม่"
+    var messages: [ChatMessage] = []
+    var updatedAt: Date = Date()
+    var isStarred: Bool = false
+    var projectID: UUID? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, messages, updatedAt, isStarred, projectID
+    }
+
+    /// The whole chat as Markdown, for sharing / exporting.
+    var markdown: String {
+        var out = "# \(title)\n\n"
+        for m in messages where !m.isError {
+            out += m.role == .user ? "**คุณ:**\n\n" : "**AI\(m.modelName.isEmpty ? "" : " (\(m.modelName))"):**\n\n"
+            for f in m.files { out += "📎 \(f.displayName)\n\n" }
+            if !m.images.isEmpty { out += "🖼️ รูปภาพ \(m.images.count) รูป\n\n" }
+            out += m.text + "\n\n"
+            if !m.sources.isEmpty {
+                out += "แหล่งข้อมูล:\n"
+                for s in m.sources { out += "- [\(s.title)](\(s.url))\n" }
+                out += "\n"
+            }
+            out += "---\n\n"
+        }
+        return out
+    }
+}
+
+extension Conversation {
+    /// Tolerant decoding so chats saved by older versions still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "แชตใหม่"
+        messages = try c.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        isStarred = try c.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
+        projectID = try c.decodeIfPresent(UUID.self, forKey: .projectID)
+    }
+}
+
+/// A group of chats that share instructions and reference files.
+struct Project: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String
+    var emoji: String = "📁"
+    var instructions: String = ""
+    var files: [FileAttachment] = []
+    var createdAt: Date = Date()
+}
+
+/// One thing the AI remembers about the user across chats.
+struct MemoryItem: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var text: String
+    var createdAt: Date = Date()
+}
+
+enum Provider: String, Codable, CaseIterable, Identifiable {
+    case anthropic
+    case gemini
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .anthropic: return "Claude (Anthropic)"
+        case .gemini: return "Gemini (Google)"
+        }
+    }
+}
+
+enum ResponseStyle: String, CaseIterable, Identifiable {
+    case normal, concise, detailed, formal, casual
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .normal: return "ปกติ"
+        case .concise: return "กระชับ"
+        case .detailed: return "อธิบายละเอียด"
+        case .formal: return "ทางการ"
+        case .casual: return "เป็นกันเอง"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .normal: return "text.alignleft"
+        case .concise: return "text.badge.minus"
+        case .detailed: return "text.badge.plus"
+        case .formal: return "briefcase"
+        case .casual: return "face.smiling"
+        }
+    }
+
+    var instruction: String {
+        switch self {
+        case .normal: return ""
+        case .concise: return "Keep replies short and direct. Skip preamble and unnecessary detail."
+        case .detailed: return "Give thorough, well-structured explanations with examples and step-by-step reasoning where useful."
+        case .formal: return "Use a formal, professional tone."
+        case .casual: return "Use a warm, casual, friendly tone, like chatting with a friend."
+        }
+    }
+}
+
+struct ModelOption: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let subtitle: String
+    let provider: Provider
+
+    /// Set to false to unlock the Claude models.
+    static let claudeLocked = true
+
+    static let defaultID = "gemini-flash-lite-latest"
+
+    var isLocked: Bool { provider == .anthropic && ModelOption.claudeLocked }
+
+    static func isProviderLocked(_ p: Provider) -> Bool { p == .anthropic && claudeLocked }
+
+    static let presets: [ModelOption] = [
+        ModelOption(id: "claude-opus-5-5", name: "Claude Opus 5.5", subtitle: "ฉลาดที่สุด เหมาะกับงานซับซ้อน", provider: .anthropic),
+        ModelOption(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", subtitle: "สมดุล เร็วและเก่ง", provider: .anthropic),
+        ModelOption(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", subtitle: "เร็วที่สุด ราคาถูก", provider: .anthropic),
+        ModelOption(id: "gemini-flash-lite-latest", name: "Gemini Flash-Lite", subtitle: "เร็วมาก ประหยัด มีโควตาฟรี", provider: .gemini),
+        ModelOption(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", subtitle: "รุ่นใหม่ เก่งขึ้น เหมาะกับงานทั่วไปและโค้ด", provider: .gemini)
+    ]
+
+    static var defaultModel: ModelOption {
+        presets.first { $0.id == defaultID } ?? presets[0]
+    }
+}

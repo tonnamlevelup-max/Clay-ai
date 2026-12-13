@@ -1,0 +1,152 @@
+import Foundation
+import Security
+import SwiftUI
+
+enum Keychain {
+    private static let service = "app.mali.chat"
+
+    static func get(_ key: String) -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    static func set(_ value: String, for key: String) {
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key
+        ]
+        SecItemDelete(base as CFDictionary)
+        guard !value.isEmpty else { return }
+        var add = base
+        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(add as CFDictionary, nil)
+    }
+}
+
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: return "ตามระบบ"
+        case .light: return "สว่าง"
+        case .dark: return "มืด"
+        }
+    }
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+final class AppSettings: ObservableObject {
+    private let defaults = UserDefaults.standard
+
+    @Published var anthropicKey: String { didSet { Keychain.set(anthropicKey, for: "anthropicKey") } }
+    @Published var geminiKey: String { didSet { Keychain.set(geminiKey, for: "geminiKey") } }
+
+    @Published var modelID: String { didSet { defaults.set(modelID, forKey: "modelID") } }
+    @Published var customModelID: String { didSet { defaults.set(customModelID, forKey: "customModelID") } }
+    @Published var customProvider: Provider { didSet { defaults.set(customProvider.rawValue, forKey: "customProvider") } }
+
+    @Published var systemPrompt: String { didSet { defaults.set(systemPrompt, forKey: "systemPrompt") } }
+    @Published var showThinking: Bool { didSet { defaults.set(showThinking, forKey: "showThinking") } }
+    @Published var maxTokens: Int { didSet { defaults.set(maxTokens, forKey: "maxTokens") } }
+    @Published var userName: String { didSet { defaults.set(userName, forKey: "userName") } }
+    @Published var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
+    @Published var haptics: Bool { didSet { defaults.set(haptics, forKey: "haptics") } }
+    @Published var webSearch: Bool { didSet { defaults.set(webSearch, forKey: "webSearch") } }
+    @Published var style: ResponseStyle { didSet { defaults.set(style.rawValue, forKey: "style") } }
+    @Published var aboutUser: String { didSet { defaults.set(aboutUser, forKey: "aboutUser") } }
+    @Published var memoryEnabled: Bool { didSet { defaults.set(memoryEnabled, forKey: "memoryEnabled") } }
+    @Published var hasOnboarded: Bool { didSet { defaults.set(hasOnboarded, forKey: "hasOnboarded") } }
+    @Published var appLockEnabled: Bool { didSet { defaults.set(appLockEnabled, forKey: "appLockEnabled") } }
+    @Published var artifactsEnabled: Bool { didSet { defaults.set(artifactsEnabled, forKey: "artifactsEnabled") } }
+
+    init() {
+        anthropicKey = Keychain.get("anthropicKey")
+        geminiKey = Keychain.get("geminiKey")
+        // Fall back to the default model if the saved one was removed or is locked.
+        let savedModel = defaults.string(forKey: "modelID") ?? ModelOption.defaultID
+        if savedModel == "custom" {
+            modelID = savedModel
+        } else if let preset = ModelOption.presets.first(where: { $0.id == savedModel }), !preset.isLocked {
+            modelID = savedModel
+        } else {
+            modelID = ModelOption.defaultID
+        }
+        customModelID = defaults.string(forKey: "customModelID") ?? ""
+        customProvider = Provider(rawValue: defaults.string(forKey: "customProvider") ?? "") ?? .gemini
+        systemPrompt = defaults.string(forKey: "systemPrompt") ?? "You are a helpful, friendly assistant. Reply in the same language the user writes in. Use Markdown when it helps readability."
+        showThinking = defaults.object(forKey: "showThinking") as? Bool ?? true
+        let storedMax = defaults.integer(forKey: "maxTokens")
+        maxTokens = storedMax > 0 ? storedMax : 16000
+        userName = defaults.string(forKey: "userName") ?? ""
+        appearance = AppearanceMode(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
+        haptics = defaults.object(forKey: "haptics") as? Bool ?? true
+        webSearch = defaults.object(forKey: "webSearch") as? Bool ?? false
+        style = ResponseStyle(rawValue: defaults.string(forKey: "style") ?? "") ?? .normal
+        aboutUser = defaults.string(forKey: "aboutUser") ?? ""
+        artifactsEnabled = defaults.object(forKey: "artifactsEnabled") as? Bool ?? true
+        appLockEnabled = defaults.object(forKey: "appLockEnabled") as? Bool ?? false
+        memoryEnabled = defaults.object(forKey: "memoryEnabled") as? Bool ?? true
+        // People updating from an older version already have a key: skip the welcome screens.
+        let hadKey = !Keychain.get("anthropicKey").isEmpty || !Keychain.get("geminiKey").isEmpty
+        hasOnboarded = defaults.object(forKey: "hasOnboarded") as? Bool ?? hadKey
+    }
+
+    /// System prompt + personal info + style + today's date.
+    var composedSystemPrompt: String {
+        var parts: [String] = []
+        let base = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !base.isEmpty { parts.append(base) }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEEE, d MMMM yyyy, HH:mm"
+        parts.append("Current date and time (user's local time): \(formatter.string(from: Date())).")
+
+        let name = userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { parts.append("The user's name is \(name).") }
+
+        let about = aboutUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !about.isEmpty { parts.append("What the user wants you to know about them and how to respond:\n\(about)") }
+
+        if !style.instruction.isEmpty { parts.append("Response style: \(style.instruction)") }
+        if artifactsEnabled { parts.append(ArtifactParser.systemInstructions) }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// Model that will be used for the next request.
+    var currentModel: ModelOption {
+        if let preset = ModelOption.presets.first(where: { $0.id == modelID }) {
+            return preset.isLocked ? ModelOption.defaultModel : preset
+        }
+        let id = customModelID.trimmingCharacters(in: .whitespaces)
+        if id.isEmpty || ModelOption.isProviderLocked(customProvider) {
+            return ModelOption.defaultModel
+        }
+        return ModelOption(id: id, name: id, subtitle: "กำหนดเอง", provider: customProvider)
+    }
+
+    func apiKey(for provider: Provider) -> String {
+        switch provider {
+        case .anthropic: return anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .gemini: return geminiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+}

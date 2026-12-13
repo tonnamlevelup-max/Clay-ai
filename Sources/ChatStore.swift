@@ -1,0 +1,607 @@
+import Foundation
+import UIKit
+
+enum ImageStore {
+    static var directory: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("images", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Downscales and stores an image as JPEG. Returns nil if the data is not an image.
+    static func save(imageData: Data) -> ImageAttachment? {
+        guard let image = UIImage(data: imageData) else { return nil }
+        let resized = image.resized(maxDimension: 1568)
+        guard let jpeg = resized.jpegData(compressionQuality: 0.82) else { return nil }
+        let name = UUID().uuidString + ".jpg"
+        do {
+            try jpeg.write(to: directory.appendingPathComponent(name))
+            return ImageAttachment(fileName: name, mediaType: "image/jpeg")
+        } catch {
+            return nil
+        }
+    }
+
+    static func data(for attachment: ImageAttachment) -> Data? {
+        try? Data(contentsOf: directory.appendingPathComponent(attachment.fileName))
+    }
+
+    static func image(for attachment: ImageAttachment) -> UIImage? {
+        guard let d = data(for: attachment) else { return nil }
+        return UIImage(data: d)
+    }
+
+    static func delete(_ attachment: ImageAttachment) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(attachment.fileName))
+    }
+}
+
+enum FileStore {
+    static let maxPDFBytes = 25 * 1024 * 1024
+    static let maxTextBytes = 2 * 1024 * 1024
+
+    enum ImportError: LocalizedError {
+        case tooLarge(String)
+        case unsupported(String)
+        case unreadable(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .tooLarge(let n): return "ไฟล์ \(n) ใหญ่เกินไป (PDF ไม่เกิน 25 MB, ไฟล์ข้อความไม่เกิน 2 MB)"
+            case .unsupported(let n): return "ยังไม่รองรับไฟล์ \(n) (รองรับ PDF และไฟล์ข้อความ เช่น .txt .md .csv .json และไฟล์โค้ด)"
+            case .unreadable(let n): return "เปิดไฟล์ \(n) ไม่ได้"
+            }
+        }
+    }
+
+    static var directory: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("files", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Copies a user-picked file into the app. PDF and UTF-8 text are supported.
+    static func importFile(at url: URL) throws -> FileAttachment {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+        let name = url.lastPathComponent
+        guard let data = try? Data(contentsOf: url) else { throw ImportError.unreadable(name) }
+        let ext = url.pathExtension.lowercased()
+
+        if ext == "pdf" {
+            guard data.count <= maxPDFBytes else { throw ImportError.tooLarge(name) }
+            return try store(data, ext: "pdf", displayName: name, mediaType: "application/pdf", isText: false)
+        }
+
+        guard String(data: data, encoding: .utf8) != nil else { throw ImportError.unsupported(name) }
+        guard data.count <= maxTextBytes else { throw ImportError.tooLarge(name) }
+        return try store(data, ext: "txt", displayName: name, mediaType: "text/plain", isText: true)
+    }
+
+    private static func store(_ data: Data, ext: String, displayName: String, mediaType: String, isText: Bool) throws -> FileAttachment {
+        let stored = UUID().uuidString + "." + ext
+        do {
+            try data.write(to: directory.appendingPathComponent(stored))
+        } catch {
+            throw ImportError.unreadable(displayName)
+        }
+        return FileAttachment(storedName: stored, displayName: displayName, mediaType: mediaType, isText: isText, size: data.count)
+    }
+
+    static func data(for file: FileAttachment) -> Data? {
+        try? Data(contentsOf: directory.appendingPathComponent(file.storedName))
+    }
+
+    static func text(for file: FileAttachment) -> String? {
+        guard let d = data(for: file) else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+
+    static func delete(_ file: FileAttachment) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(file.storedName))
+    }
+}
+
+extension UIImage {
+    func resized(maxDimension: CGFloat) -> UIImage {
+        let largest = max(size.width, size.height)
+        guard largest > maxDimension else { return self }
+        let scale = maxDimension / largest
+        let newSize = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: newSize, format: format).image { _ in
+            self.draw(in: CGRect(origin: .zero, size: newSize))
+        }
+    }
+}
+
+final class ChatStore: ObservableObject {
+    @Published var conversations: [Conversation] = []
+    @Published var currentID: UUID?
+    @Published var isStreaming = false
+    @Published var streamingMessageID: UUID?
+    @Published var projects: [Project] = []
+    @Published var memories: [MemoryItem] = []
+    /// Project for the next new chat (set when starting a chat from a project).
+    @Published var pendingProjectID: UUID?
+    /// Short-lived notice shown when the AI remembers something new.
+    @Published var memoryToast: String?
+
+    private var streamTask: Task<Void, Never>?
+
+    private static var documents: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    private var fileURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("conversations.json")
+    }
+
+    init() {
+        load()
+        projects = Self.read([Project].self, from: "projects.json") ?? []
+        memories = Self.read([MemoryItem].self, from: "memory.json") ?? []
+    }
+
+    // MARK: - Accessors
+
+    var current: Conversation? {
+        guard let id = currentID else { return nil }
+        return conversations.first { $0.id == id }
+    }
+
+    var sortedConversations: [Conversation] {
+        conversations.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    private func index(of id: UUID) -> Int? {
+        conversations.firstIndex { $0.id == id }
+    }
+
+    // MARK: - Conversation management
+
+    func newChat(projectID: UUID? = nil) {
+        stop()
+        currentID = nil
+        pendingProjectID = projectID
+    }
+
+    func select(_ id: UUID) {
+        if currentID != id { stop() }
+        currentID = id
+        pendingProjectID = nil
+    }
+
+    /// Project of the open chat, or of the chat about to be started.
+    var activeProject: Project? {
+        let pid = current?.projectID ?? (current == nil ? pendingProjectID : nil)
+        guard let pid = pid else { return nil }
+        return projects.first { $0.id == pid }
+    }
+
+    func project(_ id: UUID?) -> Project? {
+        guard let id = id else { return nil }
+        return projects.first { $0.id == id }
+    }
+
+    func conversations(in projectID: UUID) -> [Conversation] {
+        sortedConversations.filter { $0.projectID == projectID }
+    }
+
+    func move(_ conversationID: UUID, to projectID: UUID?) {
+        guard let i = index(of: conversationID) else { return }
+        conversations[i].projectID = projectID
+        save()
+    }
+
+    // MARK: - Projects
+
+    @discardableResult
+    func createProject(name: String, emoji: String, instructions: String) -> Project {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = Project(name: trimmed.isEmpty ? "โปรเจกต์ใหม่" : trimmed, emoji: emoji, instructions: instructions)
+        projects.insert(p, at: 0)
+        saveProjects()
+        return p
+    }
+
+    func updateProject(_ project: Project) {
+        guard let i = projects.firstIndex(where: { $0.id == project.id }) else { return }
+        projects[i] = project
+        saveProjects()
+    }
+
+    func addFiles(_ files: [FileAttachment], toProject id: UUID) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        projects[i].files.append(contentsOf: files)
+        saveProjects()
+    }
+
+    func removeFile(_ file: FileAttachment, fromProject id: UUID) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        projects[i].files.removeAll { $0.id == file.id }
+        FileStore.delete(file)
+        saveProjects()
+    }
+
+    /// Deletes a project. Its chats are kept and become normal chats.
+    func deleteProject(_ id: UUID) {
+        guard let i = projects.firstIndex(where: { $0.id == id }) else { return }
+        for f in projects[i].files { FileStore.delete(f) }
+        projects.remove(at: i)
+        for ci in conversations.indices where conversations[ci].projectID == id {
+            conversations[ci].projectID = nil
+        }
+        if pendingProjectID == id { pendingProjectID = nil }
+        saveProjects()
+        save()
+    }
+
+    // MARK: - Memory
+
+    func addMemory(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !memories.contains(where: { $0.text.lowercased() == t.lowercased() }) else { return }
+        memories.append(MemoryItem(text: t))
+        if memories.count > 100 { memories.removeFirst(memories.count - 100) }
+        saveMemories()
+    }
+
+    func updateMemory(_ item: MemoryItem) {
+        guard let i = memories.firstIndex(where: { $0.id == item.id }) else { return }
+        memories[i] = item
+        saveMemories()
+    }
+
+    func deleteMemory(_ id: UUID) {
+        memories.removeAll { $0.id == id }
+        saveMemories()
+    }
+
+    func clearMemories() {
+        memories.removeAll()
+        saveMemories()
+    }
+
+    func delete(_ id: UUID) {
+        if currentID == id {
+            stop()
+            currentID = nil
+        }
+        if let i = index(of: id) {
+            for m in conversations[i].messages {
+                for img in m.images { ImageStore.delete(img) }
+                for f in m.files { FileStore.delete(f) }
+            }
+            conversations.remove(at: i)
+        }
+        save()
+    }
+
+    func rename(_ id: UUID, to title: String) {
+        guard let i = index(of: id) else { return }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        conversations[i].title = t.isEmpty ? "แชตใหม่" : t
+        save()
+    }
+
+    func toggleStar(_ id: UUID) {
+        guard let i = index(of: id) else { return }
+        conversations[i].isStarred.toggle()
+        save()
+    }
+
+    func deleteAll() {
+        stop()
+        for c in conversations {
+            for m in c.messages {
+                for img in m.images { ImageStore.delete(img) }
+                for f in m.files { FileStore.delete(f) }
+            }
+        }
+        conversations.removeAll()
+        currentID = nil
+        save()
+    }
+
+    // MARK: - Messaging
+
+    func send(text: String, images: [ImageAttachment], files: [FileAttachment] = [], settings: AppSettings) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty, !isStreaming else { return }
+
+        let convID: UUID
+        if let id = currentID, index(of: id) != nil {
+            convID = id
+        } else {
+            var c = Conversation()
+            c.projectID = pendingProjectID
+            pendingProjectID = nil
+            c.title = Self.fallbackTitle(from: trimmed.isEmpty ? (files.first?.displayName ?? "") : trimmed)
+            conversations.append(c)
+            convID = c.id
+            currentID = c.id
+        }
+        guard let i = index(of: convID) else { return }
+
+        let isFirst = conversations[i].messages.isEmpty
+        conversations[i].messages.append(ChatMessage(role: .user, text: trimmed, images: images, files: files))
+        conversations[i].updatedAt = Date()
+        save()
+
+        startStreaming(conversationID: convID, settings: settings, generateTitle: isFirst)
+    }
+
+    /// Removes the last assistant reply and asks again.
+    func regenerate(settings: AppSettings) {
+        guard !isStreaming, let id = currentID, let i = index(of: id) else { return }
+        while let last = conversations[i].messages.last, last.role == .assistant {
+            conversations[i].messages.removeLast()
+        }
+        guard !conversations[i].messages.isEmpty else { return }
+        startStreaming(conversationID: id, settings: settings, generateTitle: false)
+    }
+
+    /// Replaces a user message's text, drops everything after it and asks again.
+    func edit(messageID: UUID, newText: String, settings: AppSettings) {
+        guard !isStreaming, let id = currentID, let i = index(of: id),
+              let mi = conversations[i].messages.firstIndex(where: { $0.id == messageID }) else { return }
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty || !conversations[i].messages[mi].images.isEmpty
+                || !conversations[i].messages[mi].files.isEmpty else { return }
+
+        let removed = conversations[i].messages[(mi + 1)...]
+        for m in removed { for img in m.images { ImageStore.delete(img) }
+                for f in m.files { FileStore.delete(f) } }
+        conversations[i].messages.removeSubrange((mi + 1)...)
+        conversations[i].messages[mi].text = trimmed
+        conversations[i].updatedAt = Date()
+        save()
+        startStreaming(conversationID: id, settings: settings, generateTitle: false)
+    }
+
+    func stop() {
+        streamTask?.cancel()
+        streamTask = nil
+    }
+
+    private func startStreaming(conversationID: UUID, settings: AppSettings, generateTitle: Bool) {
+        guard let i = index(of: conversationID) else { return }
+        let model = settings.currentModel
+        var history = conversations[i].messages.filter { !$0.isError }
+        let project = self.project(conversations[i].projectID)
+
+        var system = settings.composedSystemPrompt
+        if settings.memoryEnabled && !memories.isEmpty {
+            system += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant; don't list it or mention having memory unless asked):\n"
+            system += memories.map { "- " + $0.text }.joined(separator: "\n")
+        }
+        if let project = project {
+            system += "\n\nThis chat belongs to the user's project \"\(project.name)\"."
+            let instructions = project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !instructions.isEmpty {
+                system += "\nProject instructions (follow them in every reply):\n\(instructions)"
+            }
+            if !project.files.isEmpty {
+                system += "\nThe project's reference files are attached at the start of the conversation. Use them as background knowledge."
+                let knowledge = ChatMessage(role: .user,
+                                            text: "[ไฟล์อ้างอิงของโปรเจกต์ \(project.name)]",
+                                            files: project.files)
+                history.insert(knowledge, at: 0)
+            }
+        }
+
+        let placeholder = ChatMessage(role: .assistant, text: "", modelName: model.name)
+        conversations[i].messages.append(placeholder)
+        let messageID = placeholder.id
+
+        let request = ChatRequest(
+            model: model.id,
+            provider: model.provider,
+            apiKey: settings.apiKey(for: model.provider),
+            system: system,
+            messages: history,
+            maxTokens: settings.maxTokens,
+            showThinking: settings.showThinking,
+            webSearch: settings.webSearch
+        )
+
+        isStreaming = true
+        streamingMessageID = messageID
+
+        streamTask = Task { @MainActor [weak self] in
+            var failure: Error?
+            do {
+                for try await event in AIService.stream(request) {
+                    guard let self = self else { return }
+                    switch event {
+                    case .text(let t):
+                        self.updateMessage(conversationID, messageID) { $0.text += t }
+                    case .thinking(let t):
+                        self.updateMessage(conversationID, messageID) { $0.thinking += t }
+                    case .searching(let q):
+                        self.updateMessage(conversationID, messageID) { m in
+                            if !m.searchQueries.contains(q) { m.searchQueries.append(q) }
+                        }
+                    case .sources(let links):
+                        self.updateMessage(conversationID, messageID) { m in
+                            for link in links where !m.sources.contains(where: { $0.url == link.url }) {
+                                m.sources.append(link)
+                            }
+                        }
+                    }
+                }
+            } catch {
+                failure = error
+            }
+            guard let self = self else { return }
+            self.finishStreaming(conversationID: conversationID, messageID: messageID, error: failure)
+            if generateTitle && failure == nil {
+                self.makeTitle(conversationID: conversationID, request: request)
+            }
+            if failure == nil && settings.memoryEnabled {
+                self.updateMemories(conversationID: conversationID, replyID: messageID, request: request)
+            }
+        }
+    }
+
+    private func updateMessage(_ convID: UUID, _ msgID: UUID, _ change: (inout ChatMessage) -> Void) {
+        guard let i = index(of: convID),
+              let mi = conversations[i].messages.firstIndex(where: { $0.id == msgID }) else { return }
+        change(&conversations[i].messages[mi])
+    }
+
+    private func finishStreaming(conversationID: UUID, messageID: UUID, error: Error?) {
+        var cancelled = false
+        if let error = error {
+            if error is CancellationError { cancelled = true }
+            if let urlError = error as? URLError, urlError.code == .cancelled { cancelled = true }
+        }
+
+        if let error = error, !cancelled {
+            let description = error.localizedDescription
+            updateMessage(conversationID, messageID) { m in
+                if m.text.isEmpty {
+                    m.isError = true
+                    m.text = description
+                } else {
+                    m.text += "\n\n> ⚠️ หยุดกลางคันเพราะเกิดข้อผิดพลาด: \(description)"
+                }
+            }
+        }
+
+        // Drop an empty reply (e.g. the user tapped stop right away).
+        if let i = index(of: conversationID),
+           let mi = conversations[i].messages.firstIndex(where: { $0.id == messageID }),
+           conversations[i].messages[mi].text.isEmpty {
+            conversations[i].messages.remove(at: mi)
+        }
+
+        if let i = index(of: conversationID) {
+            conversations[i].updatedAt = Date()
+        }
+        isStreaming = false
+        streamingMessageID = nil
+        streamTask = nil
+        save()
+    }
+
+    private func makeTitle(conversationID: UUID, request: ChatRequest) {
+        guard let i = index(of: conversationID),
+              var firstUser = conversations[i].messages.first(where: { $0.role == .user }) else { return }
+        if firstUser.text.isEmpty, let f = firstUser.files.first { firstUser.text = "(a file named \(f.displayName))" }
+        var titleRequest = request
+        titleRequest.showThinking = false
+        titleRequest.webSearch = false
+        titleRequest.maxTokens = 2000
+        titleRequest.system = "You write very short chat titles. Reply with the title only: at most 6 words, same language as the user's message, no quotes, no trailing punctuation."
+        let snippet = String(firstUser.text.prefix(1500))
+        titleRequest.messages = [ChatMessage(role: .user, text: "Write a title for a chat that starts with this message:\n\n\(snippet.isEmpty ? "(an image)" : snippet)")]
+
+        Task { @MainActor [weak self] in
+            guard let raw = try? await AIService.complete(titleRequest) else { return }
+            var title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            title = title.trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”#*"))
+            title = String(title.split(separator: "\n").first ?? "")
+            guard !title.isEmpty, let self = self, let idx = self.index(of: conversationID) else { return }
+            self.conversations[idx].title = String(title.prefix(60))
+            self.save()
+        }
+    }
+
+    /// Asks the model whether the latest exchange contains something worth remembering.
+    private func updateMemories(conversationID: UUID, replyID: UUID, request: ChatRequest) {
+        guard let i = index(of: conversationID),
+              let ri = conversations[i].messages.firstIndex(where: { $0.id == replyID }),
+              ri > 0 else { return }
+        let reply = conversations[i].messages[ri]
+        guard let userMessage = conversations[i].messages[..<ri].last(where: { $0.role == .user }),
+              userMessage.text.count >= 6, !reply.isError else { return }
+
+        let existing = memories.isEmpty ? "(empty)" : memories.map { "- " + $0.text }.joined(separator: "\n")
+        var memoryRequest = request
+        memoryRequest.showThinking = false
+        memoryRequest.webSearch = false
+        memoryRequest.maxTokens = 2000
+        memoryRequest.system = """
+        You maintain a long-term memory about the user for their personal AI assistant.
+        From the latest exchange, extract NEW lasting facts worth remembering in future chats: the user's name, job, \
+        location, preferences, ongoing projects, goals, important personal details, or anything the user explicitly asks \
+        you to remember. Ignore one-off requests, general knowledge, temporary details, and anything already in memory.
+        Write each new fact as one short sentence in the user's language, each line starting with "- ".
+        If there is nothing new worth remembering, reply exactly: NONE
+        """
+        memoryRequest.messages = [ChatMessage(role: .user, text: """
+        Current memory:
+        \(existing)
+
+        Latest exchange:
+        User: \(String(userMessage.text.prefix(2000)))
+        Assistant: \(String(ArtifactParser.stripArtifacts(reply.text).prefix(1500)))
+        """)]
+
+        Task { @MainActor [weak self] in
+            guard let raw = try? await AIService.complete(memoryRequest) else { return }
+            guard let self = self else { return }
+            let lines = raw.components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasPrefix("- ") || $0.hasPrefix("* ") }
+                .map { String($0.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && $0.count < 300 }
+            guard !lines.isEmpty else { return }
+            let before = self.memories.count
+            for line in lines.prefix(5) { self.addMemory(line) }
+            guard self.memories.count > before, let newest = self.memories.last else { return }
+            self.memoryToast = newest.text
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+                if self?.memoryToast == newest.text { self?.memoryToast = nil }
+            }
+        }
+    }
+
+    private static func fallbackTitle(from text: String) -> String {
+        let firstLine = text.split(separator: "\n").first.map(String.init) ?? ""
+        if firstLine.isEmpty { return "รูปภาพ" }
+        return firstLine.count > 40 ? String(firstLine.prefix(40)) + "…" : firstLine
+    }
+
+    // MARK: - Persistence
+
+    private func load() {
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode([Conversation].self, from: data) else { return }
+        conversations = decoded
+    }
+
+    private static func read<T: Decodable>(_ type: T.Type, from name: String) -> T? {
+        guard let data = try? Data(contentsOf: documents.appendingPathComponent(name)) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private static func write<T: Encodable>(_ value: T, to name: String) {
+        let url = documents.appendingPathComponent(name)
+        DispatchQueue.global(qos: .utility).async {
+            if let data = try? JSONEncoder().encode(value) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    func saveProjects() { Self.write(projects, to: "projects.json") }
+    func saveMemories() { Self.write(memories, to: "memory.json") }
+
+    func save() {
+        let snapshot = conversations
+        let url = fileURL
+        DispatchQueue.global(qos: .utility).async {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+}
