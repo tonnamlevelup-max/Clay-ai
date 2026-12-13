@@ -140,7 +140,7 @@ struct MessageView: View {
     }
 }
 
-private extension Image {
+private extension View {
     func actionIcon() -> some View {
         self
             .font(.system(size: 13, weight: .regular))
