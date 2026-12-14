@@ -48,9 +48,9 @@ enum FileStore {
 
         var errorDescription: String? {
             switch self {
-            case .tooLarge(let n): return "ไฟล์ \(n) ใหญ่เกินไป (PDF ไม่เกิน 25 MB, ไฟล์ข้อความไม่เกิน 2 MB)"
-            case .unsupported(let n): return "ยังไม่รองรับไฟล์ \(n) (รองรับ PDF และไฟล์ข้อความ เช่น .txt .md .csv .json และไฟล์โค้ด)"
-            case .unreadable(let n): return "เปิดไฟล์ \(n) ไม่ได้"
+            case .tooLarge(let n): return trf("ไฟล์ %@ ใหญ่เกินไป (PDF ไม่เกิน 25 MB, ไฟล์ข้อความไม่เกิน 2 MB)", n)
+            case .unsupported(let n): return trf("ยังไม่รองรับไฟล์ %@ (รองรับ PDF และไฟล์ข้อความ เช่น .txt .md .csv .json และไฟล์โค้ด)", n)
+            case .unreadable(let n): return trf("เปิดไฟล์ %@ ไม่ได้", n)
             }
         }
     }
@@ -250,7 +250,7 @@ final class ChatStore: ObservableObject {
     @discardableResult
     func createProject(name: String, emoji: String, instructions: String) -> Project {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let p = Project(name: trimmed.isEmpty ? "โปรเจกต์ใหม่" : trimmed, emoji: emoji, instructions: instructions)
+        let p = Project(name: trimmed.isEmpty ? tr("โปรเจกต์ใหม่") : trimmed, emoji: emoji, instructions: instructions)
         projects.insert(p, at: 0)
         saveProjects()
         return p
@@ -382,7 +382,7 @@ final class ChatStore: ObservableObject {
     func rename(_ id: UUID, to title: String) {
         guard let i = index(of: id) else { return }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        conversations[i].title = t.isEmpty ? "แชตใหม่" : t
+        conversations[i].title = t.isEmpty ? tr("แชตใหม่") : t
         save()
     }
 
@@ -402,6 +402,60 @@ final class ChatStore: ObservableObject {
         }
         conversations.removeAll()
         currentID = nil
+        save()
+    }
+
+    // MARK: - Live voice
+
+    /// Memory, project and the recent chat, so a voice call picks up where the chat left off.
+    func voiceExtras(settings: AppSettings) -> String {
+        var extras = ""
+        let conv = current
+        let incognito = conv?.isIncognito ?? incognitoMode
+        if settings.memoryEnabled && !memories.isEmpty && !incognito {
+            extras += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant):\n"
+            extras += memories.map { "- " + $0.text }.joined(separator: "\n")
+        }
+        if let project = project(conv?.projectID ?? pendingProjectID) {
+            extras += "\n\nThis chat belongs to the user's project \"\(project.name)\"."
+            let instructions = project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !instructions.isEmpty { extras += "\nProject instructions:\n\(instructions)" }
+        }
+        let recent = (conv?.messages ?? []).filter { !$0.isError && !$0.text.isEmpty }.suffix(12)
+        if !recent.isEmpty {
+            extras += "\n\nThe conversation so far (continue from it naturally):\n"
+            for m in recent {
+                let text = ArtifactParser.stripArtifacts(m.text)
+                let short = text.count > 400 ? String(text.prefix(400)) + "…" : text
+                extras += (m.role == .user ? "User: " : "Clay: ") + short + "\n"
+            }
+        }
+        return extras
+    }
+
+    /// Saves one spoken exchange from a live voice call into the current chat.
+    func appendVoiceTurn(user: String, assistant: String, modelName: String) {
+        let convID: UUID
+        if let id = currentID, index(of: id) != nil {
+            convID = id
+        } else {
+            var c = Conversation()
+            c.projectID = incognitoMode ? nil : pendingProjectID
+            c.isIncognito = incognitoMode
+            pendingProjectID = nil
+            c.title = Self.fallbackTitle(from: user.isEmpty ? tr("คุยด้วยเสียง") : user)
+            conversations.append(c)
+            convID = c.id
+            currentID = c.id
+        }
+        guard let i = index(of: convID) else { return }
+        if !user.isEmpty {
+            conversations[i].messages.append(ChatMessage(role: .user, text: user))
+        }
+        if !assistant.isEmpty {
+            conversations[i].messages.append(ChatMessage(role: .assistant, text: assistant, modelName: modelName))
+        }
+        conversations[i].updatedAt = Date()
         save()
     }
 
@@ -509,7 +563,7 @@ final class ChatStore: ObservableObject {
             if !project.files.isEmpty {
                 extras += "\nThe project's reference files are attached at the start of the conversation. Use them as background knowledge."
                 let knowledge = ChatMessage(role: .user,
-                                            text: "[ไฟล์อ้างอิงของโปรเจกต์ \(project.name)]",
+                                            text: trf("[ไฟล์อ้างอิงของโปรเจกต์ %@]", project.name),
                                             files: project.files)
                 history.insert(knowledge, at: 0)
             }
@@ -630,7 +684,7 @@ final class ChatStore: ObservableObject {
                     m.isError = true
                     m.text = description
                 } else {
-                    m.text += "\n\n> ⚠️ หยุดกลางคันเพราะเกิดข้อผิดพลาด: \(description)"
+                    m.text += trf("\n\n> ⚠️ หยุดกลางคันเพราะเกิดข้อผิดพลาด: %@", description)
                 }
             }
         }
@@ -740,7 +794,7 @@ final class ChatStore: ObservableObject {
 
     private static func fallbackTitle(from text: String) -> String {
         let firstLine = text.split(separator: "\n").first.map(String.init) ?? ""
-        if firstLine.isEmpty { return "รูปภาพ" }
+        if firstLine.isEmpty { return tr("รูปภาพ") }
         return firstLine.count > 40 ? String(firstLine.prefix(40)) + "…" : firstLine
     }
 

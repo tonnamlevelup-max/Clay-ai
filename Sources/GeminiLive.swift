@@ -1,0 +1,346 @@
+import AVFoundation
+import Foundation
+import UIKit
+
+/// Real-time voice (and camera) conversation with Gemini over the Live API (WebSocket).
+/// Gemini hears your voice directly and talks back in its own voice, and you can interrupt it.
+final class GeminiLiveSession: NSObject, ObservableObject {
+    enum State: Equatable {
+        case idle, connecting, ready, failed(String), ended
+    }
+
+    @Published var state: State = .idle
+    @Published var userText = ""
+    @Published var modelText = ""
+    @Published var isModelSpeaking = false
+    @Published var inputLevel: Float = 0
+    @Published var outputLevel: Float = 0
+    @Published var isMuted = false {
+        didSet { muted = isMuted }
+    }
+
+    /// Called on the main thread when a turn finishes: (what the user said, what Gemini said).
+    var onTurn: ((String, String) -> Void)?
+
+    /// Newest first. If a model isn't available on this key, the next one is tried.
+    static let models = ["gemini-3.8-live", "gemini-2.5-flash-native-audio-preview-12-2025"]
+    private var modelIndex = 0
+    var modelName: String { Self.models[min(modelIndex, Self.models.count - 1)] }
+
+    struct Voice: Identifiable {
+        let id: String
+        let detail: String
+    }
+
+    static let voices: [Voice] = [
+        Voice(id: "Kore", detail: "Firm"), Voice(id: "Aoede", detail: "Breezy"),
+        Voice(id: "Leda", detail: "Youthful"), Voice(id: "Zephyr", detail: "Bright"),
+        Voice(id: "Puck", detail: "Upbeat"), Voice(id: "Charon", detail: "Informative"),
+        Voice(id: "Fenrir", detail: "Excitable"), Voice(id: "Orus", detail: "Firm"),
+    ]
+
+    private var socket: URLSessionWebSocketTask?
+    private lazy var urlSession = URLSession(configuration: .default)
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
+    private let sendFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+    private var converter: AVAudioConverter?
+    private var audioRunning = false
+
+    private var apiKey = ""
+    private var systemText = ""
+    private var voice = "Kore"
+    private var setupDone = false
+    private var closedByUser = false
+    private var muted = false             // read on the audio thread
+
+    private var pendingBuffers = 0        // main thread
+    private var playbackGeneration = 0    // main thread
+    private var turnUser = ""
+    private var turnModel = ""
+    private var turnFinished = false
+
+    // MARK: Public
+
+    func connect(apiKey: String, system: String, voice: String) {
+        self.apiKey = apiKey
+        self.systemText = system
+        self.voice = voice
+        modelIndex = 0
+        closedByUser = false
+        openSocket()
+    }
+
+    func disconnect() {
+        closedByUser = true
+        socket?.cancel(with: .normalClosure, reason: nil)
+        socket = nil
+        stopAudio()
+        commitTurn()
+        if state != .idle { state = .ended }
+    }
+
+    /// Sends one camera frame (JPEG). Gemini looks at about one frame a second.
+    func sendFrame(_ jpeg: Data) {
+        guard state == .ready else { return }
+        sendJSON(["realtimeInput": ["video": ["mimeType": "image/jpeg", "data": jpeg.base64EncodedString()]]])
+    }
+
+    // MARK: Socket
+
+    private func openSocket() {
+        state = .connecting
+        setupDone = false
+        var comps = URLComponents(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")!
+        comps.queryItems = [URLQueryItem(name: "key", value: apiKey)]
+        guard let url = comps.url else {
+            state = .failed(tr("เชื่อมต่อไม่ได้"))
+            return
+        }
+        let task = urlSession.webSocketTask(with: url)
+        task.maximumMessageSize = 16 * 1024 * 1024
+        socket = task
+        task.resume()
+
+        let setup: [String: Any] = [
+            "setup": [
+                "model": "models/\(modelName)",
+                "generationConfig": [
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": [
+                        "voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voice]],
+                    ],
+                ] as [String: Any],
+                "systemInstruction": ["parts": [["text": systemText]]],
+                "inputAudioTranscription": [String: Any](),
+                "outputAudioTranscription": [String: Any](),
+            ] as [String: Any],
+        ]
+        sendJSON(setup)
+        receive(on: task)
+    }
+
+    private func sendJSON(_ object: [String: Any]) {
+        guard let task = socket,
+              let data = try? JSONSerialization.data(withJSONObject: object),
+              let text = String(data: data, encoding: .utf8) else { return }
+        task.send(.string(text)) { _ in }
+    }
+
+    private func receive(on task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .success(let message):
+                var data: Data?
+                switch message {
+                case .data(let d): data = d
+                case .string(let s): data = s.data(using: .utf8)
+                @unknown default: break
+                }
+                if let data = data,
+                   let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                    DispatchQueue.main.async { self.handle(json) }
+                }
+                self.receive(on: task)
+            case .failure(let error):
+                let reason = task.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                DispatchQueue.main.async {
+                    guard task === self.socket, !self.closedByUser else { return }
+                    self.socketClosed(reason: reason.isEmpty ? error.localizedDescription : reason)
+                }
+            }
+        }
+    }
+
+    private func socketClosed(reason: String) {
+        // The setup was refused (often: this model isn't available on the key) → try the next model.
+        if !setupDone && modelIndex + 1 < Self.models.count {
+            modelIndex += 1
+            socket?.cancel()
+            openSocket()
+            return
+        }
+        stopAudio()
+        commitTurn()
+        socket = nil
+        state = setupDone ? .ended : .failed(reason)
+    }
+
+    private func handle(_ json: [String: Any]) {
+        if json["setupComplete"] != nil {
+            setupDone = true
+            state = .ready
+            startAudio()
+            return
+        }
+        guard let content = json["serverContent"] as? [String: Any] else { return }
+
+        if let input = content["inputTranscription"] as? [String: Any], let text = input["text"] as? String, !text.isEmpty {
+            if turnFinished {
+                // A new turn has begun: clear what was on screen.
+                turnFinished = false
+                userText = ""
+                modelText = ""
+            }
+            turnUser += text
+            userText = turnUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let output = content["outputTranscription"] as? [String: Any], let text = output["text"] as? String, !text.isEmpty {
+            turnFinished = false
+            turnModel += text
+            modelText = turnModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let turn = content["modelTurn"] as? [String: Any], let parts = turn["parts"] as? [[String: Any]] {
+            for part in parts {
+                if let inline = part["inlineData"] as? [String: Any],
+                   let b64 = inline["data"] as? String,
+                   let audio = Data(base64Encoded: b64) {
+                    play(audio)
+                }
+            }
+        }
+        if (content["interrupted"] as? Bool) == true {
+            stopPlayback()
+            if !turnModel.isEmpty { turnModel += "…" }
+            commitTurn()
+        }
+        if (content["turnComplete"] as? Bool) == true {
+            commitTurn()
+        }
+    }
+
+    private func commitTurn() {
+        let user = turnUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = turnModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        turnUser = ""
+        turnModel = ""
+        turnFinished = true
+        guard !user.isEmpty || !model.isEmpty else { return }
+        onTurn?(user, model)
+    }
+
+    // MARK: Audio
+
+    private func startAudio() {
+        guard !audioRunning else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setActive(true)
+
+            let input = engine.inputNode
+            // Echo cancellation, so Gemini doesn't hear itself through the speaker.
+            try? input.setVoiceProcessingEnabled(true)
+
+            if player.engine == nil { engine.attach(player) }
+            engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+
+            let inFormat = input.outputFormat(forBus: 0)
+            converter = AVAudioConverter(from: inFormat, to: sendFormat)
+            input.removeTap(onBus: 0)
+            input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
+                self?.process(buffer)
+            }
+            engine.prepare()
+            try engine.start()
+            player.play()
+            audioRunning = true
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func stopAudio() {
+        guard audioRunning else { return }
+        audioRunning = false
+        engine.inputNode.removeTap(onBus: 0)
+        player.stop()
+        engine.stop()
+        pendingBuffers = 0
+        playbackGeneration += 1
+        isModelSpeaking = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    /// Mic audio → 16 kHz 16-bit mono PCM → Gemini.
+    private func process(_ buffer: AVAudioPCMBuffer) {
+        guard let converter = converter, !muted else {
+            DispatchQueue.main.async { self.inputLevel = 0 }
+            return
+        }
+        let ratio = sendFormat.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+        guard let out = AVAudioPCMBuffer(pcmFormat: sendFormat, frameCapacity: capacity) else { return }
+        var fed = false
+        var error: NSError?
+        converter.convert(to: out, error: &error) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard error == nil, out.frameLength > 0, let channel = out.int16ChannelData else { return }
+        let frames = Int(out.frameLength)
+        let data = Data(bytes: channel[0], count: frames * 2)
+
+        var sum: Float = 0
+        for i in 0..<frames {
+            let v = Float(channel[0][i]) / 32768
+            sum += v * v
+        }
+        let level = min(1, sqrt(sum / Float(frames)) * 6)
+        DispatchQueue.main.async { self.inputLevel = level }
+
+        sendJSON(["realtimeInput": ["audio": ["mimeType": "audio/pcm;rate=16000", "data": data.base64EncodedString()]]])
+    }
+
+    /// Gemini's audio: 24 kHz 16-bit mono PCM.
+    private func play(_ data: Data) {
+        guard audioRunning else { return }
+        let count = data.count / 2
+        guard count > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(count)),
+              let dst = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        var sum: Float = 0
+        data.withUnsafeBytes { raw in
+            for i in 0..<count {
+                let sample = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
+                let v = Float(sample) / 32768
+                dst[i] = v
+                sum += v * v
+            }
+        }
+        outputLevel = min(1, sqrt(sum / Float(count)) * 5)
+
+        pendingBuffers += 1
+        isModelSpeaking = true
+        let generation = playbackGeneration
+        player.scheduleBuffer(buffer) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self = self, generation == self.playbackGeneration else { return }
+                self.pendingBuffers = max(0, self.pendingBuffers - 1)
+                if self.pendingBuffers == 0 {
+                    self.isModelSpeaking = false
+                    self.outputLevel = 0
+                }
+            }
+        }
+        if !player.isPlaying { player.play() }
+    }
+
+    /// You started talking over Gemini: drop what it was about to say.
+    private func stopPlayback() {
+        playbackGeneration += 1
+        pendingBuffers = 0
+        player.stop()
+        if audioRunning { player.play() }
+        isModelSpeaking = false
+        outputLevel = 0
+    }
+}

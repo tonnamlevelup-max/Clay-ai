@@ -18,7 +18,7 @@ struct InlineVisualView: View {
             if !visual.isComplete {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("กำลังวาด…")
+                    Text(tr("กำลังวาด…"))
                         .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -73,7 +73,7 @@ struct ChartVisual: View {
         result.seriesCount = datasets.count
         var n = 0
         for (di, ds) in datasets.enumerated() {
-            let name = ds["label"] as? String ?? "ชุดที่ \(di + 1)"
+            let name = ds["label"] as? String ?? trf("ชุดที่ %@", di + 1)
             let values = (ds["data"] as? [Any]) ?? []
             for (i, raw) in values.enumerated() {
                 let v: Double
@@ -91,43 +91,43 @@ struct ChartVisual: View {
     var body: some View {
         let p = parsed
         if p.points.isEmpty {
-            Text("อ่านข้อมูลกราฟไม่ได้")
+            Text(tr("อ่านข้อมูลกราฟไม่ได้"))
                 .font(.footnote)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: 80)
         } else if p.type == "pie" || p.type == "doughnut" {
             Chart(p.points) { point in
-                SectorMark(angle: .value("ค่า", point.value),
+                SectorMark(angle: .value(tr("ค่า"), point.value),
                            innerRadius: .ratio(0.55),
                            angularInset: 1.5)
                     .cornerRadius(4)
-                    .foregroundStyle(by: .value("หมวด", point.label))
+                    .foregroundStyle(by: .value(tr("หมวด"), point.label))
             }
             .frame(height: 230)
         } else if p.type == "line" {
             Chart(p.points) { point in
-                LineMark(x: .value("หมวด", point.label), y: .value("ค่า", point.value))
-                    .foregroundStyle(by: .value("ชุด", point.series))
+                LineMark(x: .value(tr("หมวด"), point.label), y: .value(tr("ค่า"), point.value))
+                    .foregroundStyle(by: .value(tr("ชุด"), point.series))
                     .interpolationMethod(.catmullRom)
-                PointMark(x: .value("หมวด", point.label), y: .value("ค่า", point.value))
-                    .foregroundStyle(by: .value("ชุด", point.series))
+                PointMark(x: .value(tr("หมวด"), point.label), y: .value(tr("ค่า"), point.value))
+                    .foregroundStyle(by: .value(tr("ชุด"), point.series))
                     .symbolSize(24)
             }
             .chartLegend(p.seriesCount > 1 ? .visible : .hidden)
             .frame(height: 220)
         } else if p.type == "area" {
             Chart(p.points) { point in
-                AreaMark(x: .value("หมวด", point.label), y: .value("ค่า", point.value))
-                    .foregroundStyle(by: .value("ชุด", point.series))
+                AreaMark(x: .value(tr("หมวด"), point.label), y: .value(tr("ค่า"), point.value))
+                    .foregroundStyle(by: .value(tr("ชุด"), point.series))
                     .interpolationMethod(.catmullRom)
             }
             .chartLegend(p.seriesCount > 1 ? .visible : .hidden)
             .frame(height: 220)
         } else {
             Chart(p.points) { point in
-                BarMark(x: .value("หมวด", point.label), y: .value("ค่า", point.value))
-                    .foregroundStyle(by: .value("ชุด", point.series))
-                    .position(by: .value("ชุด", point.series))
+                BarMark(x: .value(tr("หมวด"), point.label), y: .value(tr("ค่า"), point.value))
+                    .foregroundStyle(by: .value(tr("ชุด"), point.series))
+                    .position(by: .value(tr("ชุด"), point.series))
                     .cornerRadius(4)
             }
             .chartLegend(p.seriesCount > 1 ? .visible : .hidden)
@@ -231,7 +231,7 @@ struct GeneratedFileCard: View {
                     .lineLimit(1)
                 Text(file.isComplete
                      ? "\(ext.uppercased()) · \(ByteCountFormatter.string(fromByteCount: Int64(file.content.utf8.count), countStyle: .file))"
-                     : "กำลังเขียนไฟล์…")
+                     : tr("กำลังเขียนไฟล์…"))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -365,7 +365,7 @@ struct PrintableMarkdown: View {
             ForEach(MarkdownParser.parse(text)) { block in
                 blockView(block.kind)
             }
-            Text("สร้างด้วย Clay")
+            Text(tr("สร้างด้วย Clay"))
                 .font(.caption2)
                 .foregroundStyle(Color.gray)
                 .padding(.top, 12)

@@ -26,8 +26,8 @@ enum MainTab: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .chats: return "แชต"
-        case .projects: return "โปรเจกต์"
+        case .chats: return tr("แชต")
+        case .projects: return tr("โปรเจกต์")
         case .code: return "Code"
         case .artifacts: return "Artifacts"
         }
@@ -108,7 +108,7 @@ struct ProjectsTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TabHeader(title: "โปรเจกต์", openSidebar: openSidebar) {
+            TabHeader(title: tr("โปรเจกต์"), openSidebar: openSidebar) {
                 CircleButton(icon: "plus") { showNew = true }
             }
 
@@ -169,7 +169,7 @@ struct ProjectsTabView: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                Text("\(store.conversations(in: p.id).count) แชต · \(p.files.count) ไฟล์")
+                Text(trf("%@ แชต · %@ ไฟล์", store.conversations(in: p.id).count, p.files.count))
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -197,11 +197,11 @@ struct ProjectsTabView: View {
                         .opacity(index == 0 || index == 4 ? 0.5 : 1)
                 }
             }
-            Text("สร้างโปรเจกต์แรกของคุณ")
+            Text(tr("สร้างโปรเจกต์แรกของคุณ"))
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.top, 6)
-            Text("รวมแชต คำสั่ง และไฟล์อ้างอิงของงานเดียวกันไว้ที่เดียว\nเหมาะกับงานใหญ่ที่ทำต่อเนื่อง")
+            Text(tr("รวมแชต คำสั่ง และไฟล์อ้างอิงของงานเดียวกันไว้ที่เดียว\nเหมาะกับงานใหญ่ที่ทำต่อเนื่อง"))
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
@@ -209,7 +209,7 @@ struct ProjectsTabView: View {
             Button {
                 showNew = true
             } label: {
-                Text("สร้างโปรเจกต์")
+                Text(tr("สร้างโปรเจกต์"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Theme.background)
                     .padding(.horizontal, 28)
@@ -245,16 +245,16 @@ struct CodeTabView: View {
                     .background(Theme.composer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .scaleEffect(appeared ? 1 : 0.85)
                     .opacity(appeared ? 1 : 0)
-                Text("เร็วๆ นี้")
+                Text(tr("เร็วๆ นี้"))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .overlay(Capsule().stroke(Theme.accent.opacity(0.5), lineWidth: Theme.hairline))
-                Text("เขียนและรันโค้ดกับ Clay")
+                Text(tr("เขียนและรันโค้ดกับ Clay"))
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
-                Text("พื้นที่สำหรับเขียนโปรเจกต์โค้ดแบบจริงจัง\nกำลังพัฒนาอยู่ อดใจรออีกนิดนะ")
+                Text(tr("พื้นที่สำหรับเขียนโปรเจกต์โค้ดแบบจริงจัง\nกำลังพัฒนาอยู่ อดใจรออีกนิดนะ"))
                     .font(.subheadline)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.textSecondary)
@@ -309,10 +309,10 @@ struct ArtifactsTabView: View {
                     Image(systemName: "square.on.square")
                         .font(.system(size: 30))
                         .foregroundStyle(Theme.textTertiary)
-                    Text("ยังไม่มี Artifact")
+                    Text(tr("ยังไม่มี Artifact"))
                         .font(.headline)
                         .foregroundStyle(Theme.textPrimary)
-                    Text("ลองขอให้ Clay ทำหน้าเว็บ เกม หรือแผนภาพ\nงานที่สร้างจะมาอยู่ตรงนี้")
+                    Text(tr("ลองขอให้ Clay ทำหน้าเว็บ เกม หรือแผนภาพ\nงานที่สร้างจะมาอยู่ตรงนี้"))
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Theme.textSecondary)
@@ -373,7 +373,7 @@ struct ArtifactsTabView: View {
 
     static func relative(_ date: Date) -> String {
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "th_TH")
+        f.locale = Locale(identifier: L10n.language == .th ? "th_TH" : "en_US")
         f.unitsStyle = .short
         return f.localizedString(for: date, relativeTo: Date())
     }

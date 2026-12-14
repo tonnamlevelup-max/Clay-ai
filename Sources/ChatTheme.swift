@@ -21,8 +21,8 @@ enum ChatTheme: String, CaseIterable, Identifiable, Codable {
 
     var subtitle: String {
         switch self {
-        case .clay: return "ค่าเริ่มต้น เรียบ อุ่น"
-        case .love: return "ชมพูหวาน มีหัวใจลอย"
+        case .clay: return tr("ค่าเริ่มต้น เรียบ อุ่น")
+        case .love: return tr("ชมพูหวาน มีหัวใจลอย")
         }
     }
 

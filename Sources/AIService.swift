@@ -26,13 +26,13 @@ enum AIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingKey(let p):
-            return "ยังไม่ได้ใส่ API key ของ \(p.displayName) ไปที่ ตั้งค่า เพื่อใส่ key ก่อนนะครับ"
+            return trf("ยังไม่ได้ใส่ API key ของ %@ ไปที่ ตั้งค่า เพื่อใส่ key ก่อนนะครับ", p.displayName)
         case .http(let code, let message):
             switch code {
-            case 401, 403: return "API key ไม่ถูกต้องหรือไม่มีสิทธิ์ (\(code))\n\(message)"
-            case 429: return "ใช้งานเกินโควตาหรือส่งถี่เกินไป ลองใหม่อีกครั้งภายหลัง (429)\n\(message)"
-            case 529, 503: return "เซิร์ฟเวอร์ไม่ว่างชั่วคราว ลองใหม่อีกครั้ง (\(code))\n\(message)"
-            default: return "เกิดข้อผิดพลาด (\(code))\n\(message)"
+            case 401, 403: return trf("API key ไม่ถูกต้องหรือไม่มีสิทธิ์ (%@)\n%@", code, message)
+            case 429: return trf("ใช้งานเกินโควตาหรือส่งถี่เกินไป ลองใหม่อีกครั้งภายหลัง (429)\n%@", message)
+            case 529, 503: return trf("เซิร์ฟเวอร์ไม่ว่างชั่วคราว ลองใหม่อีกครั้ง (%@)\n%@", code, message)
+            default: return trf("เกิดข้อผิดพลาด (%@)\n%@", code, message)
             }
         case .api(let message):
             return message
@@ -111,7 +111,7 @@ private final class AnthropicStreamParser {
 
         case "error":
             let err = json["error"] as? [String: Any]
-            throw AIError.api(err?["message"] as? String ?? "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์")
+            throw AIError.api(err?["message"] as? String ?? tr("เกิดข้อผิดพลาดจากเซิร์ฟเวอร์"))
 
         default:
             return []
@@ -202,14 +202,14 @@ enum AIService {
         do {
             result = try await URLSession.shared.data(for: r)
         } catch {
-            throw AIError.api("เชื่อมต่ออินเทอร์เน็ตไม่ได้ ลองตรวจสอบสัญญาณแล้วลองใหม่")
+            throw AIError.api(tr("เชื่อมต่ออินเทอร์เน็ตไม่ได้ ลองตรวจสอบสัญญาณแล้วลองใหม่"))
         }
         let (data, response) = result
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             let body = String(data: data, encoding: .utf8) ?? ""
             if status == 400 || status == 401 || status == 403 {
-                throw AIError.api("key นี้ใช้ไม่ได้ ลองคัดลอกใหม่อีกครั้ง\n(\(extractErrorMessage(body)))")
+                throw AIError.api(trf("key นี้ใช้ไม่ได้ ลองคัดลอกใหม่อีกครั้ง\n(%@)", extractErrorMessage(body)))
             }
             throw AIError.http(status, extractErrorMessage(body))
         }
@@ -277,7 +277,7 @@ enum AIService {
         case .gemini:
             let model = req.model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? req.model
             let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):streamGenerateContent?alt=sse"
-            guard let url = URL(string: urlString) else { throw AIError.api("ชื่อโมเดลไม่ถูกต้อง: \(req.model)") }
+            guard let url = URL(string: urlString) else { throw AIError.api(trf("ชื่อโมเดลไม่ถูกต้อง: %@", req.model)) }
             var r = URLRequest(url: url)
             r.httpMethod = "POST"
             r.timeoutInterval = 600
@@ -459,7 +459,7 @@ enum AIService {
 
     private static func parseOpenAI(_ json: [String: Any]) throws -> [StreamEvent] {
         if let err = json["error"] as? [String: Any] {
-            throw AIError.api(err["message"] as? String ?? "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์")
+            throw AIError.api(err["message"] as? String ?? tr("เกิดข้อผิดพลาดจากเซิร์ฟเวอร์"))
         }
         guard let choices = json["choices"] as? [[String: Any]],
               let delta = choices.first?["delta"] as? [String: Any] else { return [] }
@@ -475,7 +475,7 @@ enum AIService {
 
     private static func parseGemini(_ json: [String: Any]) throws -> [StreamEvent] {
         if let err = json["error"] as? [String: Any] {
-            throw AIError.api(err["message"] as? String ?? "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์")
+            throw AIError.api(err["message"] as? String ?? tr("เกิดข้อผิดพลาดจากเซิร์ฟเวอร์"))
         }
         guard let candidates = json["candidates"] as? [[String: Any]],
               let first = candidates.first

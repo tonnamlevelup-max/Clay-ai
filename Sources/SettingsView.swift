@@ -17,7 +17,7 @@ struct SettingsView: View {
     private var keyStatus: String {
         let hasGemini = !settings.geminiKey.isEmpty || !settings.groqKey.isEmpty
         let hasClaude = !ModelOption.claudeLocked && !settings.anthropicKey.isEmpty
-        return (hasGemini || hasClaude) ? "เชื่อมต่อแล้ว" : "ยังไม่ได้ใส่"
+        return (hasGemini || hasClaude) ? tr("เชื่อมต่อแล้ว") : tr("ยังไม่ได้ใส่")
     }
 
     var body: some View {
@@ -30,11 +30,11 @@ struct SettingsView: View {
                         SettingsRow(icon: "key", title: "API key", value: keyStatus) {
                             APIKeySettings()
                         }
-                        SettingsRow(icon: "cpu", title: "โมเดลและคำสั่ง", value: settings.currentModel.name) {
+                        SettingsRow(icon: "cpu", title: tr("โมเดลและคำสั่ง"), value: settings.currentModel.name) {
                             ModelSettings()
                         }
-                        SettingsRow(icon: "brain.head.profile", title: "ความจำ",
-                                    value: settings.memoryEnabled ? "\(store.memories.count)" : "ปิด", isLast: true) {
+                        SettingsRow(icon: "brain.head.profile", title: tr("ความจำ"),
+                                    value: settings.memoryEnabled ? "\(store.memories.count)" : tr("ปิด"), isLast: true) {
                             MemoryListView()
                                 .scrollContentBackground(.hidden)
                                 .background(Theme.background)
@@ -42,25 +42,25 @@ struct SettingsView: View {
                     }
 
                     SettingsCard {
-                        SettingsRow(icon: "paintpalette", title: "หน้าตา", value: settings.appearance.label) {
+                        SettingsRow(icon: "paintpalette", title: tr("หน้าตา"), value: settings.language.label) {
                             AppearanceSettings()
                         }
-                        SettingsRow(icon: "person.crop.circle", title: "Clay ของคุณ") {
+                        SettingsRow(icon: "person.crop.circle", title: tr("Clay ของคุณ")) {
                             PersonalSettings()
                         }
-                        SettingsRow(icon: "square.grid.2x2", title: "ความสามารถ") {
+                        SettingsRow(icon: "square.grid.2x2", title: tr("ความสามารถ")) {
                             CapabilitiesSettings()
                         }
                         SettingsRow(icon: "puzzlepiece.extension", title: "Skills", value: "\(store.skills.filter { $0.isEnabled }.count)") {
                             SkillsSettings()
                         }
-                        SettingsRow(icon: "lock.shield", title: "ความเป็นส่วนตัว", isLast: true) {
+                        SettingsRow(icon: "lock.shield", title: tr("ความเป็นส่วนตัว"), isLast: true) {
                             PrivacySettings()
                         }
                     }
 
                     SettingsCard {
-                        SettingsRow(icon: "iphone", title: "แอป", value: "v\(appVersion)", isLast: true) {
+                        SettingsRow(icon: "iphone", title: tr("แอป"), value: "v\(appVersion)", isLast: true) {
                             AppInfoSettings(closeSettings: { dismiss() })
                         }
                     }
@@ -73,7 +73,7 @@ struct SettingsView: View {
                                 Image(systemName: "trash")
                                     .font(.system(size: 18))
                                     .frame(width: 28)
-                                Text("ลบแชตทั้งหมด")
+                                Text(tr("ลบแชตทั้งหมด"))
                                     .font(.body)
                                 Spacer()
                             }
@@ -90,7 +90,7 @@ struct SettingsView: View {
                 .padding(.bottom, 32)
             }
             .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("ตั้งค่า")
+            .navigationTitle(tr("ตั้งค่า"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -100,16 +100,16 @@ struct SettingsView: View {
                     CircleButton(icon: "info") { showAbout = true }
                 }
             }
-            .confirmationDialog("ลบแชตทั้งหมด?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
-                Button("ลบทั้งหมด", role: .destructive) { store.deleteAll() }
-                Button("ยกเลิก", role: .cancel) {}
+            .confirmationDialog(tr("ลบแชตทั้งหมด?"), isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+                Button(tr("ลบทั้งหมด"), role: .destructive) { store.deleteAll() }
+                Button(tr("ยกเลิก"), role: .cancel) {}
             } message: {
-                Text("มี \(store.conversations.count) แชต ลบแล้วกู้คืนไม่ได้")
+                Text(trf("มี %@ แชต ลบแล้วกู้คืนไม่ได้", store.conversations.count))
             }
             .alert("Clay", isPresented: $showAbout) {
-                Button("ตกลง", role: .cancel) {}
+                Button(tr("ตกลง"), role: .cancel) {}
             } message: {
-                Text("เวอร์ชัน \(appVersion)\nสร้างโดย Claycover'Teams\n\nผู้ช่วย AI ส่วนตัวของคุณ\nแชตและ key เก็บอยู่ในเครื่องนี้เท่านั้น")
+                Text(trf("เวอร์ชัน %@\nสร้างโดย Claycover'Teams\n\nผู้ช่วย AI ส่วนตัวของคุณ\nแชตและ key เก็บอยู่ในเครื่องนี้เท่านั้น", appVersion))
             }
         }
         .tint(Theme.accent)
@@ -129,10 +129,10 @@ struct SettingsView: View {
                 .frame(width: 56, height: 56)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(settings.userName.isEmpty ? "ตั้งชื่อของคุณ" : settings.userName)
+                    Text(settings.userName.isEmpty ? tr("ตั้งชื่อของคุณ") : settings.userName)
                         .font(.title3.weight(.medium))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("ส่วนตัว · \(settings.currentModel.name)")
+                    Text(trf("ส่วนตัว · %@", settings.currentModel.name))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -263,13 +263,13 @@ struct AccountSettings: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        SettingsPage(title: "บัญชี") {
+        SettingsPage(title: tr("บัญชี")) {
             Section {
-                TextField("ชื่อของคุณ", text: $settings.userName)
+                TextField(tr("ชื่อของคุณ"), text: $settings.userName)
             } header: {
-                Text("ชื่อ")
+                Text(tr("ชื่อ"))
             } footer: {
-                Text("ใช้ทักทายในหน้าแชตใหม่ และให้ AI รู้จักคุณ")
+                Text(tr("ใช้ทักทายในหน้าแชตใหม่ และให้ AI รู้จักคุณ"))
             }
         }
     }
@@ -284,24 +284,24 @@ struct APIKeySettings: View {
                 SecureField("AIza…", text: $settings.geminiKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Link("รับ key ฟรีที่ aistudio.google.com", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                Link(tr("รับ key ฟรีที่ aistudio.google.com"), destination: URL(string: "https://aistudio.google.com/apikey")!)
                     .font(.footnote)
             } header: {
                 Text("Gemini")
             } footer: {
-                Text("key ถูกเก็บใน Keychain ของเครื่องนี้เท่านั้น")
+                Text(tr("key ถูกเก็บใน Keychain ของเครื่องนี้เท่านั้น"))
             }
 
             Section {
                 SecureField("gsk_…", text: $settings.groqKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Link("รับ key ฟรีที่ console.groq.com", destination: URL(string: "https://console.groq.com/keys")!)
+                Link(tr("รับ key ฟรีที่ console.groq.com"), destination: URL(string: "https://console.groq.com/keys")!)
                     .font(.footnote)
             } header: {
                 Text("Groq")
             } footer: {
-                Text("ฟรี ไม่ต้องผูกบัตร ตอบเร็วมาก เก่งโค้ดและคณิต (อ่านรูปและ PDF ไม่ได้) ใส่ทั้ง Gemini และ Groq เพื่อให้โหมด Auto ทำงานได้เต็มที่")
+                Text(tr("ฟรี ไม่ต้องผูกบัตร ตอบเร็วมาก เก่งโค้ดและคณิต (อ่านรูปและ PDF ไม่ได้) ใส่ทั้ง Gemini และ Groq เพื่อให้โหมด Auto ทำงานได้เต็มที่"))
             }
 
             if !ModelOption.claudeLocked {
@@ -309,12 +309,12 @@ struct APIKeySettings: View {
                     SecureField("sk-ant-…", text: $settings.anthropicKey)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Link("รับ key ที่ console.anthropic.com", destination: URL(string: "https://console.anthropic.com/settings/keys")!)
+                    Link(tr("รับ key ที่ console.anthropic.com"), destination: URL(string: "https://console.anthropic.com/settings/keys")!)
                         .font(.footnote)
                 } header: {
                     Text("Claude")
                 } footer: {
-                    Text("ต้องเติมเครดิตในบัญชี API ก่อนใช้งาน (คนละส่วนกับแพ็กเกจ Claude Pro)")
+                    Text(tr("ต้องเติมเครดิตในบัญชี API ก่อนใช้งาน (คนละส่วนกับแพ็กเกจ Claude Pro)"))
                 }
             }
         }
@@ -325,7 +325,7 @@ struct ModelSettings: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        SettingsPage(title: "โมเดลและคำสั่ง") {
+        SettingsPage(title: tr("โมเดลและคำสั่ง")) {
             Section {
                 ForEach(ModelOption.presets.filter { !$0.isLocked }) { option in
                     Button {
@@ -346,7 +346,7 @@ struct ModelSettings: View {
                     .buttonStyle(.plain)
                 }
             } header: {
-                Text("โมเดลเริ่มต้น")
+                Text(tr("โมเดลเริ่มต้น"))
             }
 
             Section {
@@ -354,40 +354,40 @@ struct ModelSettings: View {
                     .frame(minHeight: 120)
                     .font(.callout)
             } header: {
-                Text("คำสั่งระบบ (System prompt)")
+                Text(tr("คำสั่งระบบ (System prompt)"))
             } footer: {
-                Text("กำหนดบุคลิกและวิธีตอบของ AI ในทุกแชต")
+                Text(tr("กำหนดบุคลิกและวิธีตอบของ AI ในทุกแชต"))
             }
 
             Section {
                 Stepper(value: $settings.maxTokens, in: 1000...64000, step: 1000) {
                     HStack {
-                        Text("ความยาวคำตอบสูงสุด")
+                        Text(tr("ความยาวคำตอบสูงสุด"))
                         Spacer()
                         Text("\(settings.maxTokens)")
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
             } footer: {
-                Text("หน่วยเป็น token ยิ่งมากยิ่งตอบได้ยาว")
+                Text(tr("หน่วยเป็น token ยิ่งมากยิ่งตอบได้ยาว"))
             }
 
             GroqModelsSection()
 
             Section {
-                Picker("ผู้ให้บริการ", selection: $settings.customProvider) {
+                Picker(tr("ผู้ให้บริการ"), selection: $settings.customProvider) {
                     ForEach(Provider.allCases.filter { !ModelOption.isProviderLocked($0) }) { p in
                         Text(p.displayName).tag(p)
                     }
                 }
-                TextField("model id เช่น gemini-4-hydrogen", text: $settings.customModelID)
+                TextField(tr("model id เช่น gemini-4-hydrogen"), text: $settings.customModelID)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button {
                     settings.modelID = "custom"
                 } label: {
                     HStack {
-                        Text("ใช้โมเดลนี้")
+                        Text(tr("ใช้โมเดลนี้"))
                         Spacer()
                         if settings.modelID == "custom" {
                             Image(systemName: "checkmark").foregroundStyle(Theme.accent)
@@ -396,9 +396,9 @@ struct ModelSettings: View {
                 }
                 .disabled(settings.customModelID.trimmingCharacters(in: .whitespaces).isEmpty)
             } header: {
-                Text("โมเดลกำหนดเอง")
+                Text(tr("โมเดลกำหนดเอง"))
             } footer: {
-                Text("ใช้เมื่อมีโมเดลรุ่นใหม่ที่ยังไม่อยู่ในรายการ ตอนนี้ใช้: \(settings.currentModel.id)")
+                Text(trf("ใช้เมื่อมีโมเดลรุ่นใหม่ที่ยังไม่อยู่ในรายการ ตอนนี้ใช้: %@", settings.currentModel.id))
             }
         }
     }
@@ -406,11 +406,60 @@ struct ModelSettings: View {
 
 struct AppearanceSettings: View {
     @EnvironmentObject private var settings: AppSettings
+    @State private var speechLanguage = SpeechLanguage.current
 
     var body: some View {
-        SettingsPage(title: "หน้าตา") {
+        SettingsPage(title: tr("หน้าตา")) {
             Section {
-                Picker("ธีม", selection: $settings.appearance) {
+                Picker("Language / ภาษา", selection: $settings.language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.label).tag(lang)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            } header: {
+                Text("Language / ภาษา")
+            }
+
+            Section {
+                Picker(tr("ภาษาที่พูด"), selection: $speechLanguage) {
+                    ForEach(SpeechLanguage.allCases) { lang in
+                        Text(lang.label).tag(lang)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+                .onChange(of: speechLanguage) { SpeechLanguage.current = speechLanguage }
+            } header: {
+                Text(tr("ภาษาที่พูด"))
+            } footer: {
+                Text(tr("ใช้กับไมค์และโหมดคุยด้วยเสียง แยกจากภาษาของแอป"))
+            }
+
+            Section {
+                Toggle(isOn: $settings.liveVoice) {
+                    SettingLabel(title: "Gemini Live", detail: tr("คุยด้วยเสียงธรรมชาติแบบเรียลไทม์ พูดแทรกได้ ใช้ Gemini API key"), icon: "waveform")
+                }
+                if settings.liveVoice {
+                    Picker(tr("เสียงของ AI"), selection: $settings.liveVoiceName) {
+                        ForEach(GeminiLiveSession.voices) { voice in
+                            Text("\(voice.id) · \(voice.detail)").tag(voice.id)
+                        }
+                    }
+                }
+            } header: {
+                Text(tr("โหมดเสียง"))
+            } footer: {
+                if settings.geminiKey.isEmpty {
+                    Text(tr("ต้องใส่ Gemini API key ก่อน ไม่อย่างนั้นจะใช้โหมดเสียงแบบเดิม"))
+                }
+            }
+
+            Section {
+                Picker(tr("ธีม"), selection: $settings.appearance) {
                     ForEach(AppearanceMode.allCases) { mode in
                         Text(mode.label).tag(mode)
                     }
@@ -419,13 +468,13 @@ struct AppearanceSettings: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } header: {
-                Text("โหมดสี")
+                Text(tr("โหมดสี"))
             }
 
             Section {
-                Toggle("การสั่นตอบสนอง", isOn: $settings.haptics)
+                Toggle(tr("การสั่นตอบสนอง"), isOn: $settings.haptics)
             } footer: {
-                Text("ธีมของแต่ละแชต (เช่น Love) เปลี่ยนได้ที่ แตะชื่อแชต → ธีมแชต")
+                Text(tr("ธีมของแต่ละแชต (เช่น Love) เปลี่ยนได้ที่ แตะชื่อแชต → ธีมแชต"))
             }
         }
     }
@@ -435,19 +484,19 @@ struct PersonalSettings: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        SettingsPage(title: "Clay ของคุณ") {
+        SettingsPage(title: tr("Clay ของคุณ")) {
             Section {
                 TextEditor(text: $settings.aboutUser)
                     .frame(minHeight: 120)
                     .font(.callout)
             } header: {
-                Text("ข้อมูลเกี่ยวกับคุณ")
+                Text(tr("ข้อมูลเกี่ยวกับคุณ"))
             } footer: {
-                Text("เช่น อาชีพ ความสนใจ หรือวิธีที่อยากให้ตอบ AI จะนำไปใช้ทุกแชต")
+                Text(tr("เช่น อาชีพ ความสนใจ หรือวิธีที่อยากให้ตอบ AI จะนำไปใช้ทุกแชต"))
             }
 
             Section {
-                Picker("สไตล์การตอบ", selection: $settings.style) {
+                Picker(tr("สไตล์การตอบ"), selection: $settings.style) {
                     ForEach(ResponseStyle.allCases) { style in
                         Label(style.label, systemImage: style.icon).tag(style)
                     }
@@ -455,7 +504,7 @@ struct PersonalSettings: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             } header: {
-                Text("สไตล์การตอบ")
+                Text(tr("สไตล์การตอบ"))
             }
         }
     }
@@ -465,25 +514,25 @@ struct CapabilitiesSettings: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
-        SettingsPage(title: "ความสามารถ") {
+        SettingsPage(title: tr("ความสามารถ")) {
             Section {
                 Toggle(isOn: $settings.webSearch) {
-                    SettingLabel(title: "ค้นหาเว็บ", detail: "ให้ AI ค้นข้อมูลล่าสุดจากอินเทอร์เน็ต", icon: "globe")
+                    SettingLabel(title: tr("ค้นหาเว็บ"), detail: tr("ให้ AI ค้นข้อมูลล่าสุดจากอินเทอร์เน็ต"), icon: "globe")
                 }
                 Toggle(isOn: $settings.artifactsEnabled) {
-                    SettingLabel(title: "Artifacts", detail: "สร้างหน้าเว็บ แอป แผนภาพ และเอกสารแยกเป็นการ์ด", icon: "square.stack.3d.up")
+                    SettingLabel(title: "Artifacts", detail: tr("สร้างหน้าเว็บ แอป แผนภาพ และเอกสารแยกเป็นการ์ด"), icon: "square.stack.3d.up")
                 }
                 Toggle(isOn: $settings.inlineVisualsEnabled) {
-                    SettingLabel(title: "กราฟและแผนภาพในคำตอบ", detail: "ให้ AI วาดกราฟ แผนภาพ และภาพประกอบแทรกในคำตอบทันที", icon: "chart.xyaxis.line")
+                    SettingLabel(title: tr("กราฟและแผนภาพในคำตอบ"), detail: tr("ให้ AI วาดกราฟ แผนภาพ และภาพประกอบแทรกในคำตอบทันที"), icon: "chart.xyaxis.line")
                 }
                 Toggle(isOn: $settings.fileCreationEnabled) {
-                    SettingLabel(title: "สร้างไฟล์", detail: "ให้ AI สร้างไฟล์ให้ดาวน์โหลด เช่น CSV (เปิดใน Excel), Markdown, โค้ด", icon: "doc.badge.plus")
+                    SettingLabel(title: tr("สร้างไฟล์"), detail: tr("ให้ AI สร้างไฟล์ให้ดาวน์โหลด เช่น CSV (เปิดใน Excel), Markdown, โค้ด"), icon: "doc.badge.plus")
                 }
                 Toggle(isOn: $settings.showThinking) {
-                    SettingLabel(title: "แสดงความคิด", detail: "ดูขั้นตอนการคิดของ AI ก่อนตอบ", icon: "sparkles")
+                    SettingLabel(title: tr("แสดงความคิด"), detail: tr("ดูขั้นตอนการคิดของ AI ก่อนตอบ"), icon: "sparkles")
                 }
                 Toggle(isOn: $settings.memoryEnabled) {
-                    SettingLabel(title: "ความจำ", detail: "ให้ AI จำเรื่องสำคัญจากแชตก่อนๆ", icon: "brain.head.profile")
+                    SettingLabel(title: tr("ความจำ"), detail: tr("ให้ AI จำเรื่องสำคัญจากแชตก่อนๆ"), icon: "brain.head.profile")
                 }
             }
         }
@@ -515,19 +564,19 @@ struct PrivacySettings: View {
     @EnvironmentObject private var store: ChatStore
 
     var body: some View {
-        SettingsPage(title: "ความเป็นส่วนตัว") {
+        SettingsPage(title: tr("ความเป็นส่วนตัว")) {
             Section {
                 Toggle(isOn: Binding(
                     get: { settings.appLockEnabled },
                     set: { newValue in
-                        let reason = newValue ? "ยืนยันเพื่อเปิดการล็อกแอป" : "ยืนยันเพื่อปิดการล็อกแอป"
+                        let reason = newValue ? tr("ยืนยันเพื่อเปิดการล็อกแอป") : tr("ยืนยันเพื่อปิดการล็อกแอป")
                         Biometrics.authenticate(reason: reason) { ok in
                             if ok { settings.appLockEnabled = newValue }
                         }
                     }
                 )) {
-                    SettingLabel(title: "ล็อกด้วย \(Biometrics.label)",
-                                 detail: "ต้องยืนยันตัวตนทุกครั้งที่เปิดแอป",
+                    SettingLabel(title: trf("ล็อกด้วย %@", Biometrics.label),
+                                 detail: tr("ต้องยืนยันตัวตนทุกครั้งที่เปิดแอป"),
                                  icon: Biometrics.icon)
                 }
                 .disabled(!Biometrics.available)
@@ -535,24 +584,24 @@ struct PrivacySettings: View {
 
             Section {
                 HStack {
-                    Text("แชตทั้งหมด")
+                    Text(tr("แชตทั้งหมด"))
                     Spacer()
                     Text("\(store.conversations.count)").foregroundStyle(Theme.textSecondary)
                 }
                 HStack {
-                    Text("โปรเจกต์")
+                    Text(tr("โปรเจกต์"))
                     Spacer()
                     Text("\(store.projects.count)").foregroundStyle(Theme.textSecondary)
                 }
                 HStack {
-                    Text("ความจำ")
+                    Text(tr("ความจำ"))
                     Spacer()
                     Text("\(store.memories.count)").foregroundStyle(Theme.textSecondary)
                 }
             } header: {
-                Text("ข้อมูลในเครื่องนี้")
+                Text(tr("ข้อมูลในเครื่องนี้"))
             } footer: {
-                Text("แชต ไฟล์ และความจำทั้งหมดเก็บอยู่ในเครื่องนี้เท่านั้น ข้อความจะถูกส่งไปยังผู้ให้บริการ AI ที่คุณเลือกเฉพาะตอนที่ถามเท่านั้น")
+                Text(tr("แชต ไฟล์ และความจำทั้งหมดเก็บอยู่ในเครื่องนี้เท่านั้น ข้อความจะถูกส่งไปยังผู้ให้บริการ AI ที่คุณเลือกเฉพาะตอนที่ถามเท่านั้น"))
             }
         }
     }
@@ -563,16 +612,16 @@ struct AppInfoSettings: View {
     var closeSettings: () -> Void
 
     var body: some View {
-        SettingsPage(title: "แอป") {
+        SettingsPage(title: tr("แอป")) {
             Section {
                 HStack(spacing: 14) {
                     MaliLogo(size: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Clay").font(.headline)
-                        Text("โดย Claycover'Teams")
+                        Text(tr("โดย Claycover'Teams"))
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
-                        Text("เวอร์ชัน \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
+                        Text(trf("เวอร์ชัน %@", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"))
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -581,7 +630,7 @@ struct AppInfoSettings: View {
             }
 
             Section {
-                Button("แสดงหน้าต้อนรับอีกครั้ง") {
+                Button(tr("แสดงหน้าต้อนรับอีกครั้ง")) {
                     closeSettings()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         settings.hasOnboarded = false
@@ -606,7 +655,7 @@ struct GroqModelsSection: View {
                 load()
             } label: {
                 HStack {
-                    Text(models.isEmpty ? "ดึงรายชื่อโมเดลจาก Groq" : "รีเฟรชรายชื่อ")
+                    Text(models.isEmpty ? tr("ดึงรายชื่อโมเดลจาก Groq") : tr("รีเฟรชรายชื่อ"))
                     Spacer()
                     if loading { ProgressView() }
                 }
@@ -631,9 +680,9 @@ struct GroqModelsSection: View {
                 }
             }
         } header: {
-            Text("โมเดลทั้งหมดบน Groq")
+            Text(tr("โมเดลทั้งหมดบน Groq"))
         } footer: {
-            Text(error ?? (settings.groqKey.isEmpty ? "ใส่ Groq key ก่อนนะครับ" : "แตะชื่อโมเดลเพื่อใช้ (ไม่ใช่โหมด Auto)"))
+            Text(error ?? (settings.groqKey.isEmpty ? tr("ใส่ Groq key ก่อนนะครับ") : tr("แตะชื่อโมเดลเพื่อใช้ (ไม่ใช่โหมด Auto)")))
         }
     }
 
@@ -644,7 +693,7 @@ struct GroqModelsSection: View {
         Task { @MainActor in
             do {
                 models = try await AIService.listGroqModels(key: key)
-                if models.isEmpty { error = "ไม่พบโมเดล" }
+                if models.isEmpty { error = tr("ไม่พบโมเดล") }
             } catch {
                 self.error = error.localizedDescription
             }

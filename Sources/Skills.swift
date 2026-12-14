@@ -38,8 +38,8 @@ struct Skill: Identifiable, Codable, Hashable {
 
 enum BuiltInSkills {
     static let all: [Skill] = [
-        Skill(name: "อีเมลทางการ", command: "email", emoji: "✉️",
-              summary: "เขียนหรือปรับอีเมลให้สุภาพ เป็นทางการ พร้อมหัวเรื่อง",
+        Skill(name: tr("อีเมลทางการ"), command: "email", emoji: "✉️",
+              summary: tr("เขียนหรือปรับอีเมลให้สุภาพ เป็นทางการ พร้อมหัวเรื่อง"),
               instructions: """
               Write a professional email in the user's language.
               - Start with a clear subject line ("Subject:" / "เรื่อง:").
@@ -48,8 +48,8 @@ enum BuiltInSkills {
               - If key details are missing (recipient, date, purpose), make sensible placeholders in [brackets].
               - After the email, offer one shorter alternative version.
               """, isBuiltIn: true),
-        Skill(name: "สรุปเอกสาร", command: "summary", emoji: "📝",
-              summary: "สรุปข้อความ บทความ หรือไฟล์ที่แนบให้สั้น ชัด เป็นข้อๆ",
+        Skill(name: tr("สรุปเอกสาร"), command: "summary", emoji: "📝",
+              summary: tr("สรุปข้อความ บทความ หรือไฟล์ที่แนบให้สั้น ชัด เป็นข้อๆ"),
               instructions: """
               Summarize the provided text or attached document.
               1. One-sentence TL;DR.
@@ -57,16 +57,16 @@ enum BuiltInSkills {
               3. "สิ่งที่ต้องทำต่อ / Action items" if any actions, deadlines or decisions appear.
               Keep numbers, names and dates exactly as written. Do not add information that is not in the source.
               """, isBuiltIn: true),
-        Skill(name: "แคปชันขายของ", command: "caption", emoji: "🛍️",
-              summary: "เขียนแคปชันโพสต์ขายของสำหรับ Facebook / IG / TikTok",
+        Skill(name: tr("แคปชันขายของ"), command: "caption", emoji: "🛍️",
+              summary: tr("เขียนแคปชันโพสต์ขายของสำหรับ Facebook / IG / TikTok"),
               instructions: """
               Write social-media sales captions in Thai unless asked otherwise.
               - Give 3 options with different angles (benefit-led, story-led, promotion-led).
               - Each: a hook in the first line, 2–4 short lines, a clear call to action, and 3–6 relevant hashtags.
               - Use emojis naturally but not excessively. Never invent prices, discounts or claims the user didn't give.
               """, isBuiltIn: true),
-        Skill(name: "ตรวจโค้ด Roblox", command: "roblox", emoji: "🎮",
-              summary: "เขียน อธิบาย และหาบั๊กสคริปต์ Lua สำหรับ Roblox Studio",
+        Skill(name: tr("ตรวจโค้ด Roblox"), command: "roblox", emoji: "🎮",
+              summary: tr("เขียน อธิบาย และหาบั๊กสคริปต์ Lua สำหรับ Roblox Studio"),
               instructions: """
               You are an expert Roblox (Luau) developer.
               - Say where each script goes (ServerScriptService, StarterPlayerScripts, ReplicatedStorage, etc.) and whether it is a Script, LocalScript or ModuleScript.
@@ -75,16 +75,16 @@ enum BuiltInSkills {
               - When reviewing code, list bugs first (with line references), then performance and security issues, then the fixed code.
               - Comment the code and explain in Thai.
               """, isBuiltIn: true),
-        Skill(name: "ตาราง CSV", command: "csv", emoji: "📊",
-              summary: "สร้างตารางข้อมูลเป็นไฟล์ CSV เปิดใน Excel / Numbers ได้",
+        Skill(name: tr("ตาราง CSV"), command: "csv", emoji: "📊",
+              summary: tr("สร้างตารางข้อมูลเป็นไฟล์ CSV เปิดใน Excel / Numbers ได้"),
               instructions: """
               Produce the requested table as a downloadable CSV file using <file name="name.csv">...</file>.
               - First row is a header. Use commas; wrap values containing commas or quotes in double quotes.
               - Use plain numbers (no currency symbols or thousand separators) in numeric columns so formulas work.
               - Before the file, show a short preview of the first rows as a Markdown table and explain the columns.
               """, isBuiltIn: true),
-        Skill(name: "แปลภาษา", command: "translate", emoji: "🌐",
-              summary: "แปลไทย ⇄ อังกฤษ (หรือภาษาอื่น) ให้เป็นธรรมชาติ",
+        Skill(name: tr("แปลภาษา"), command: "translate", emoji: "🌐",
+              summary: tr("แปลไทย ⇄ อังกฤษ (หรือภาษาอื่น) ให้เป็นธรรมชาติ"),
               instructions: """
               Translate the user's text. If it is Thai, translate to English; otherwise translate to Thai, unless the user names a language.
               - Give the natural translation first.
@@ -117,7 +117,7 @@ enum SkillImporter {
             }
             body = lines[(end + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        if name.uppercased() == "SKILL" { name = "Skill ใหม่" }
+        if name.uppercased() == "SKILL" { name = tr("Skill ใหม่") }
         return Skill(name: name, command: Skill.cleanCommand(name), emoji: "🧩",
                      summary: summary.isEmpty ? String(body.prefix(120)) : summary,
                      instructions: body)
@@ -337,11 +337,11 @@ struct SkillPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("เลือก Skill")
+            .navigationTitle(tr("เลือก Skill"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("ปิด") { dismiss() }
+                    Button(tr("ปิด")) { dismiss() }
                 }
             }
         }
@@ -364,12 +364,12 @@ struct SkillsSettings: View {
         SettingsPage(title: "Skills") {
             Section {
                 Toggle(isOn: $settings.skillsAuto) {
-                    SettingLabel(title: "ใช้ Skill อัตโนมัติ",
-                                 detail: "ให้ AI เลือกใช้ Skill ที่ตรงกับงานเอง โดยไม่ต้องพิมพ์ /",
+                    SettingLabel(title: tr("ใช้ Skill อัตโนมัติ"),
+                                 detail: tr("ให้ AI เลือกใช้ Skill ที่ตรงกับงานเอง โดยไม่ต้องพิมพ์ /"),
                                  icon: "wand.and.stars")
                 }
             } footer: {
-                Text("หรือพิมพ์ / ในช่องแชตเพื่อเลือก Skill เอง")
+                Text(tr("หรือพิมพ์ / ในช่องแชตเพื่อเลือก Skill เอง"))
             }
 
             Section {
@@ -402,26 +402,26 @@ struct SkillsSettings: View {
                     for i in offsets { store.deleteSkill(store.skills[i].id) }
                 }
             } header: {
-                Text("Skill ของคุณ (\(store.skills.count))")
+                Text(trf("Skill ของคุณ (%@)", store.skills.count))
             } footer: {
-                Text("แตะเพื่อแก้ไข · ปัดซ้ายเพื่อลบ")
+                Text(tr("แตะเพื่อแก้ไข · ปัดซ้ายเพื่อลบ"))
             }
 
             Section {
                 Button {
                     editing = SkillRef(id: nil)
                 } label: {
-                    Label("สร้าง Skill ใหม่", systemImage: "plus")
+                    Label(tr("สร้าง Skill ใหม่"), systemImage: "plus")
                 }
                 Button {
                     showImporter = true
                 } label: {
-                    Label("นำเข้าไฟล์ SKILL.md", systemImage: "square.and.arrow.down")
+                    Label(tr("นำเข้าไฟล์ SKILL.md"), systemImage: "square.and.arrow.down")
                 }
                 Button {
                     store.restoreBuiltInSkills()
                 } label: {
-                    Label("คืนค่า Skill สำเร็จรูป", systemImage: "arrow.counterclockwise")
+                    Label(tr("คืนค่า Skill สำเร็จรูป"), systemImage: "arrow.counterclockwise")
                 }
             }
         }
@@ -442,15 +442,15 @@ struct SkillsSettings: View {
                     if let text = try? String(contentsOf: url, encoding: .utf8) {
                         store.addSkill(SkillImporter.parse(text, fileName: url.lastPathComponent))
                     } else {
-                        importError = "อ่านไฟล์ \(url.lastPathComponent) ไม่ได้"
+                        importError = trf("อ่านไฟล์ %@ ไม่ได้", url.lastPathComponent)
                     }
                 }
             case .failure(let error):
                 importError = error.localizedDescription
             }
         }
-        .alert("นำเข้าไม่สำเร็จ", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
-            Button("ตกลง", role: .cancel) { importError = nil }
+        .alert(tr("นำเข้าไม่สำเร็จ"), isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button(tr("ตกลง"), role: .cancel) { importError = nil }
         } message: {
             Text(importError ?? "")
         }
@@ -481,10 +481,10 @@ struct SkillEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("ชื่อ เช่น เขียนรีวิวร้านอาหาร", text: $name)
+                    TextField(tr("ชื่อ เช่น เขียนรีวิวร้านอาหาร"), text: $name)
                     HStack {
                         Text("/").foregroundStyle(Theme.textSecondary)
-                        TextField("คำสั่ง เช่น review", text: $command)
+                        TextField(tr("คำสั่ง เช่น review"), text: $command)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                     }
@@ -500,16 +500,16 @@ struct SkillEditorView: View {
                         }
                     }
                 } header: {
-                    Text("ชื่อและคำสั่ง")
+                    Text(tr("ชื่อและคำสั่ง"))
                 }
 
                 Section {
-                    TextField("ใช้ตอนไหน เช่น เมื่อผู้ใช้ขอรีวิวร้านอาหาร", text: $summary, axis: .vertical)
+                    TextField(tr("ใช้ตอนไหน เช่น เมื่อผู้ใช้ขอรีวิวร้านอาหาร"), text: $summary, axis: .vertical)
                         .lineLimit(2...4)
                 } header: {
-                    Text("คำอธิบาย")
+                    Text(tr("คำอธิบาย"))
                 } footer: {
-                    Text("AI ใช้คำอธิบายนี้ตัดสินใจว่าจะใช้ Skill อัตโนมัติเมื่อไหร่")
+                    Text(tr("AI ใช้คำอธิบายนี้ตัดสินใจว่าจะใช้ Skill อัตโนมัติเมื่อไหร่"))
                 }
 
                 Section {
@@ -520,16 +520,16 @@ struct SkillEditorView: View {
                         generate()
                     } label: {
                         HStack {
-                            Label(generating ? "กำลังเขียน…" : "✨ ให้ AI ช่วยเขียนคำสั่ง", systemImage: "sparkles")
+                            Label(generating ? tr("กำลังเขียน…") : tr("✨ ให้ AI ช่วยเขียนคำสั่ง"), systemImage: "sparkles")
                             Spacer()
                             if generating { ProgressView() }
                         }
                     }
                     .disabled(generating || (name.isEmpty && summary.isEmpty))
                 } header: {
-                    Text("คำสั่ง")
+                    Text(tr("คำสั่ง"))
                 } footer: {
-                    Text(errorText ?? "บอกขั้นตอน รูปแบบ หรือกฎที่อยากให้ AI ทำตามทุกครั้ง")
+                    Text(errorText ?? tr("บอกขั้นตอน รูปแบบ หรือกฎที่อยากให้ AI ทำตามทุกครั้ง"))
                 }
 
                 Section {
@@ -543,20 +543,20 @@ struct SkillEditorView: View {
                     Button {
                         showImporter = true
                     } label: {
-                        Label("เพิ่มไฟล์อ้างอิง (ข้อความ / Markdown / โค้ด)", systemImage: "plus")
+                        Label(tr("เพิ่มไฟล์อ้างอิง (ข้อความ / Markdown / โค้ด)"), systemImage: "plus")
                     }
                 } header: {
-                    Text("ไฟล์อ้างอิง")
+                    Text(tr("ไฟล์อ้างอิง"))
                 }
             }
-            .navigationTitle(skillID == nil ? "Skill ใหม่" : "แก้ไข Skill")
+            .navigationTitle(skillID == nil ? tr("Skill ใหม่") : tr("แก้ไข Skill"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("ยกเลิก") { dismiss() }
+                    Button(tr("ยกเลิก")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("บันทึก") { save() }
+                    Button(tr("บันทึก")) { save() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty
                                   || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

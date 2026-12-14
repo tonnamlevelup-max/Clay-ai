@@ -9,6 +9,7 @@ struct MaliApp: App {
     var body: some Scene {
         WindowGroup {
             AppContainer()
+                .environment(\.locale, Locale(identifier: settings.language == .th ? "th_TH" : "en_US"))
                 .environmentObject(settings)
                 .environmentObject(store)
                 .preferredColorScheme(settings.appearance.colorScheme)
@@ -30,7 +31,9 @@ struct AppContainer: View {
                 OnboardingView()
                     .transition(.opacity)
             } else {
+                // Rebuilt when the language changes so every label updates.
                 RootView()
+                    .id(settings.language)
                 if settings.appLockEnabled && locked && !showSplash {
                     LockView { withAnimation(.easeOut(duration: 0.25)) { locked = false } }
                         .transition(.opacity)

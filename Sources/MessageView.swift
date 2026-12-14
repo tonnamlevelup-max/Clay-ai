@@ -80,11 +80,11 @@ struct MessageView: View {
                             Button {
                                 UIPasteboard.general.string = message.text
                             } label: {
-                                Label("คัดลอก", systemImage: "doc.on.doc")
+                                Label(tr("คัดลอก"), systemImage: "doc.on.doc")
                             }
                             if canAct {
                                 Button(action: onEdit) {
-                                    Label("แก้ไขแล้วส่งใหม่", systemImage: "pencil")
+                                    Label(tr("แก้ไขแล้วส่งใหม่"), systemImage: "pencil")
                                 }
                             }
                         }
@@ -132,12 +132,12 @@ struct MessageView: View {
                             Button {
                                 UIPasteboard.general.string = message.text
                             } label: {
-                                Label("คัดลอก", systemImage: "doc.on.doc")
+                                Label(tr("คัดลอก"), systemImage: "doc.on.doc")
                             }
                             Button {
                                 exportPDF()
                             } label: {
-                                Label("ส่งออกเป็น PDF", systemImage: "doc.richtext")
+                                Label(tr("ส่งออกเป็น PDF"), systemImage: "doc.richtext")
                             }
                         }
                     }
@@ -284,7 +284,7 @@ struct ThinkingView: View {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { $0.count > 3 }
         let pick = isActive ? (sentences.last ?? cleaned) : (sentences.first ?? cleaned)
-        return pick.isEmpty ? "กำลังคิด" : pick
+        return pick.isEmpty ? tr("กำลังคิด") : pick
     }
 
     var body: some View {
@@ -302,7 +302,7 @@ struct ThinkingView: View {
                             .foregroundStyle(Theme.accent)
                             .frame(width: 22)
                     }
-                    Text(isActive ? headline : "คิดเสร็จแล้ว · \(headline)")
+                    Text(isActive ? headline : trf("คิดเสร็จแล้ว · %@", headline))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
@@ -481,7 +481,7 @@ struct SearchStatusView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "globe")
                         .font(.system(size: 13))
-                    Text(isActive ? "กำลังค้นหาเว็บ…" : "ค้นหาเว็บ \(queries.count) ครั้ง")
+                    Text(isActive ? tr("กำลังค้นหาเว็บ…") : trf("ค้นหาเว็บ %@ ครั้ง", queries.count))
                         .font(.subheadline.weight(.medium))
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
@@ -518,7 +518,7 @@ struct SourcesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("แหล่งข้อมูล")
+            Text(tr("แหล่งข้อมูล"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
             ScrollView(.horizontal, showsIndicators: false) {

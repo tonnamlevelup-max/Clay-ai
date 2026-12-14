@@ -39,9 +39,9 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .system: return "ตามระบบ"
-        case .light: return "สว่าง"
-        case .dark: return "มืด"
+        case .system: return tr("ตามระบบ")
+        case .light: return tr("สว่าง")
+        case .dark: return tr("มืด")
         }
     }
     var colorScheme: ColorScheme? {
@@ -76,10 +76,19 @@ final class AppSettings: ObservableObject {
     @Published var memoryEnabled: Bool { didSet { defaults.set(memoryEnabled, forKey: "memoryEnabled") } }
     @Published var hasOnboarded: Bool { didSet { defaults.set(hasOnboarded, forKey: "hasOnboarded") } }
     @Published var appLockEnabled: Bool { didSet { defaults.set(appLockEnabled, forKey: "appLockEnabled") } }
+    @Published var language: AppLanguage {
+        didSet {
+            defaults.set(language.rawValue, forKey: "appLanguage")
+            L10n.language = language
+        }
+    }
     @Published var skillsAuto: Bool { didSet { defaults.set(skillsAuto, forKey: "skillsAuto") } }
     @Published var inlineVisualsEnabled: Bool { didSet { defaults.set(inlineVisualsEnabled, forKey: "inlineVisualsEnabled") } }
     @Published var fileCreationEnabled: Bool { didSet { defaults.set(fileCreationEnabled, forKey: "fileCreationEnabled") } }
     @Published var artifactsEnabled: Bool { didSet { defaults.set(artifactsEnabled, forKey: "artifactsEnabled") } }
+    /// Voice mode uses Gemini Live (natural voice, interruptible) when a Gemini key is set.
+    @Published var liveVoice: Bool { didSet { defaults.set(liveVoice, forKey: "liveVoice") } }
+    @Published var liveVoiceName: String { didSet { defaults.set(liveVoiceName, forKey: "liveVoiceName") } }
 
     init() {
         anthropicKey = Keychain.get("anthropicKey")
@@ -112,8 +121,11 @@ final class AppSettings: ObservableObject {
         style = ResponseStyle(rawValue: defaults.string(forKey: "style") ?? "") ?? .normal
         aboutUser = defaults.string(forKey: "aboutUser") ?? ""
         artifactsEnabled = defaults.object(forKey: "artifactsEnabled") as? Bool ?? true
+        liveVoice = defaults.object(forKey: "liveVoice") as? Bool ?? true
+        liveVoiceName = defaults.string(forKey: "liveVoiceName") ?? "Kore"
         inlineVisualsEnabled = defaults.object(forKey: "inlineVisualsEnabled") as? Bool ?? true
         skillsAuto = defaults.object(forKey: "skillsAuto") as? Bool ?? true
+        language = L10n.language
         fileCreationEnabled = defaults.object(forKey: "fileCreationEnabled") as? Bool ?? true
         appLockEnabled = defaults.object(forKey: "appLockEnabled") as? Bool ?? false
         memoryEnabled = defaults.object(forKey: "memoryEnabled") as? Bool ?? true
@@ -154,6 +166,33 @@ final class AppSettings: ObservableObject {
         return parts.joined(separator: "\n\n")
     }
 
+    /// Instructions for a Gemini Live voice call: who Clay is, who the user is, and how to talk.
+    func liveSystemPrompt(extras: String) -> String {
+        var parts: [String] = []
+        parts.append("""
+        You are Clay, the AI assistant inside the Clay app. Clay was created by Claycover'Teams.
+        If someone asks who you are, what your name is, or who made you, say you are Clay, made by Claycover'Teams.
+        Right now you are in a live voice call with the user, powered by Google's Gemini Live; if asked specifically which underlying model you run on, answer honestly.
+        Talk like a warm, natural person on a phone call: short, conversational sentences, no Markdown, no lists, no code blocks, no tags or emoji.
+        Keep most replies to a few sentences unless the user asks for more detail. It's fine to ask a short follow-up question.
+        Always reply in the language the user is speaking. The user's preferred spoken language is \(SpeechLanguage.current == .th ? "Thai" : "English").
+        If the user turns on their camera you will receive frames from it; use what you see when it's relevant, and say so if the image is unclear.
+        """)
+        let base = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !base.isEmpty { parts.append(base) }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEEE, d MMMM yyyy, HH:mm"
+        parts.append("Current date and time (user's local time): \(formatter.string(from: Date())).")
+
+        let name = userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { parts.append("The user's name is \(name).") }
+        let about = aboutUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !about.isEmpty { parts.append("What the user wants you to know about them and how to respond:\n\(about)") }
+        return parts.joined(separator: "\n\n") + extras
+    }
+
     /// Model that will be used for the next request.
     var currentModel: ModelOption {
         if let preset = ModelOption.presets.first(where: { $0.id == modelID }) {
@@ -163,7 +202,7 @@ final class AppSettings: ObservableObject {
         if id.isEmpty || ModelOption.isProviderLocked(customProvider) {
             return ModelOption.defaultModel
         }
-        return ModelOption(id: id, name: id, subtitle: "กำหนดเอง", provider: customProvider)
+        return ModelOption(id: id, name: id, subtitle: tr("กำหนดเอง"), provider: customProvider)
     }
 
     func apiKey(for provider: Provider) -> String {

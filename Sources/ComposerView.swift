@@ -68,7 +68,7 @@ struct ComposerView: View {
             if speech.isRecording {
                 HStack(spacing: 8) {
                     Circle().fill(chatTheme.accent).frame(width: 6, height: 6)
-                    Text(voiceMode ? "กำลังฟัง… พูดจบแล้วกดส่ง" : "กำลังฟัง…")
+                    Text(voiceMode ? tr("กำลังฟัง… พูดจบแล้วกดส่ง") : tr("กำลังฟัง…"))
                         .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -184,11 +184,11 @@ struct ComposerView: View {
         .onChange(of: speech.errorMessage) {
             if let message = speech.errorMessage { alertMessage = message }
         }
-        .alert("แจ้งเตือน", isPresented: Binding(
+        .alert(tr("แจ้งเตือน"), isPresented: Binding(
             get: { alertMessage != nil },
             set: { if !$0 { alertMessage = nil } }
         )) {
-            Button("ตกลง", role: .cancel) { alertMessage = nil }
+            Button(tr("ตกลง"), role: .cancel) { alertMessage = nil }
         } message: {
             Text(alertMessage ?? "")
         }
@@ -216,7 +216,7 @@ struct ComposerView: View {
     }
 
     private var placeholder: String {
-        store.isIncognitoActive ? "ถามแบบไม่ระบุตัวตน" : "ถาม Clay"
+        store.isIncognitoActive ? tr("ถามแบบไม่ระบุตัวตน") : tr("ถาม Clay")
     }
 
     private var attachMenu: some View {
@@ -226,18 +226,18 @@ struct ComposerView: View {
                     Button {
                         showCamera = true
                     } label: {
-                        Label("กล้อง", systemImage: "camera")
+                        Label(tr("กล้อง"), systemImage: "camera")
                     }
                 }
                 Button {
                     showPhotoPicker = true
                 } label: {
-                    Label("รูปภาพ", systemImage: "photo")
+                    Label(tr("รูปภาพ"), systemImage: "photo")
                 }
                 Button {
                     showFileImporter = true
                 } label: {
-                    Label("ไฟล์", systemImage: "doc")
+                    Label(tr("ไฟล์"), systemImage: "doc")
                 }
             }
             Section {
@@ -249,14 +249,14 @@ struct ComposerView: View {
             }
             Section {
                 Toggle(isOn: $settings.webSearch) {
-                    Label("ค้นหาเว็บ", systemImage: "globe")
+                    Label(tr("ค้นหาเว็บ"), systemImage: "globe")
                 }
                 Picker(selection: $settings.style) {
                     ForEach(ResponseStyle.allCases) { style in
                         Label(style.label, systemImage: style.icon).tag(style)
                     }
                 } label: {
-                    Label("สไตล์การตอบ", systemImage: "text.quote")
+                    Label(tr("สไตล์การตอบ"), systemImage: "text.quote")
                 }
                 .pickerStyle(.menu)
             }
@@ -344,7 +344,7 @@ struct ComposerView: View {
         textBeforeDictation = text
         voiceMode = true
         focused = false
-        speech.start(localeIdentifier: Locale.current.language.languageCode?.identifier == "en" ? "en-US" : "th-TH")
+        speech.start(localeIdentifier: SpeechLanguage.current.rawValue)
     }
 
     private func toggleDictation() {
@@ -353,7 +353,7 @@ struct ComposerView: View {
         } else {
             textBeforeDictation = text
             focused = false
-            speech.start(localeIdentifier: Locale.current.language.languageCode?.identifier == "en" ? "en-US" : "th-TH")
+            speech.start(localeIdentifier: SpeechLanguage.current.rawValue)
         }
     }
 
@@ -442,7 +442,7 @@ struct ModelPickerView: View {
                 Section {
                     modelRow(id: ModelOption.autoID, name: "✨ Auto", subtitle: ModelOption.auto.subtitle)
                 } footer: {
-                    Text("รูป/PDF/ค้นเว็บ → Gemini · โค้ดและคณิต → Groq · ถ้าเจ้าไหนล่มจะสลับให้เอง")
+                    Text(tr("รูป/PDF/ค้นเว็บ → Gemini · โค้ดและคณิต → Groq · ถ้าเจ้าไหนล่มจะสลับให้เอง"))
                 }
 
                 ForEach([Provider.gemini, Provider.groq, Provider.anthropic]) { provider in
@@ -450,7 +450,7 @@ struct ModelPickerView: View {
                         ForEach(ModelOption.presets.filter { $0.provider == provider && !$0.isAuto }) { option in
                             let noKey = !option.isLocked && settings.apiKey(for: provider).isEmpty
                             modelRow(id: option.id, name: option.name,
-                                     subtitle: noKey ? "ใส่ \(provider.displayName) key ในตั้งค่าก่อน" : option.subtitle,
+                                     subtitle: noKey ? trf("ใส่ %@ key ในตั้งค่าก่อน", provider.displayName) : option.subtitle,
                                      locked: option.isLocked)
                         }
                     }
@@ -458,22 +458,22 @@ struct ModelPickerView: View {
 
                 let custom = settings.customModelID.trimmingCharacters(in: .whitespaces)
                 if !custom.isEmpty && !ModelOption.isProviderLocked(settings.customProvider) {
-                    Section("กำหนดเอง") {
+                    Section(tr("กำหนดเอง")) {
                         modelRow(id: "custom", name: custom, subtitle: settings.customProvider.displayName)
                     }
                 }
 
                 Section {
-                    Toggle("แสดงความคิด (Thinking)", isOn: $settings.showThinking)
+                    Toggle(tr("แสดงความคิด (Thinking)"), isOn: $settings.showThinking)
                 } footer: {
-                    Text("ให้ AI แสดงขั้นตอนการคิดก่อนตอบ (รองรับเฉพาะบางรุ่น)")
+                    Text(tr("ให้ AI แสดงขั้นตอนการคิดก่อนตอบ (รองรับเฉพาะบางรุ่น)"))
                 }
             }
-            .navigationTitle("เลือกโมเดล")
+            .navigationTitle(tr("เลือกโมเดล"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("เสร็จ") { dismiss() }
+                    Button(tr("เสร็จ")) { dismiss() }
                 }
             }
         }
@@ -489,7 +489,7 @@ struct ModelPickerView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).foregroundStyle(locked ? Theme.textSecondary : Theme.textPrimary)
-                    Text(locked ? "ล็อกอยู่ · ยังใช้ไม่ได้" : subtitle)
+                    Text(locked ? tr("ล็อกอยู่ · ยังใช้ไม่ได้") : subtitle)
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }

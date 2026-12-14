@@ -32,11 +32,11 @@ final class AppActions: ObservableObject {
 // MARK: - Siri & Shortcuts
 
 struct AskClayIntent: AppIntent {
-    static var title: LocalizedStringResource = "ถาม Clay"
-    static var description = IntentDescription("ส่งคำถามหรือข้อความไปให้ Clay ตอบในแชตใหม่")
+    static var title: LocalizedStringResource = "Ask Clay"
+    static var description = IntentDescription("Send a question or text to Clay in a new chat")
     static var openAppWhenRun: Bool = true
 
-    @Parameter(title: "คำถาม", requestValueDialog: "อยากถามอะไร Clay?")
+    @Parameter(title: "Question", requestValueDialog: "What do you want to ask Clay?")
     var question: String
 
     @MainActor
@@ -47,7 +47,7 @@ struct AskClayIntent: AppIntent {
 }
 
 struct NewChatIntent: AppIntent {
-    static var title: LocalizedStringResource = "แชตใหม่กับ Clay"
+    static var title: LocalizedStringResource = "New Clay chat"
     static var openAppWhenRun: Bool = true
 
     @MainActor
@@ -58,7 +58,7 @@ struct NewChatIntent: AppIntent {
 }
 
 struct VoiceModeIntent: AppIntent {
-    static var title: LocalizedStringResource = "คุยกับ Clay ด้วยเสียง"
+    static var title: LocalizedStringResource = "Talk to Clay"
     static var openAppWhenRun: Bool = true
 
     @MainActor
@@ -76,7 +76,7 @@ struct ClayShortcuts: AppShortcutsProvider {
                 "ถาม \(.applicationName)",
                 "Ask \(.applicationName)"
             ],
-            shortTitle: "ถาม Clay",
+            shortTitle: "Ask Clay",
             systemImageName: "bubble.left.and.text.bubble.right"
         )
         AppShortcut(
@@ -85,7 +85,7 @@ struct ClayShortcuts: AppShortcutsProvider {
                 "คุยกับ \(.applicationName)",
                 "Talk to \(.applicationName)"
             ],
-            shortTitle: "คุยด้วยเสียง",
+            shortTitle: "Voice chat",
             systemImageName: "waveform"
         )
         AppShortcut(
@@ -94,7 +94,7 @@ struct ClayShortcuts: AppShortcutsProvider {
                 "แชตใหม่ใน \(.applicationName)",
                 "New chat in \(.applicationName)"
             ],
-            shortTitle: "แชตใหม่",
+            shortTitle: "New chat",
             systemImageName: "square.and.pencil"
         )
     }

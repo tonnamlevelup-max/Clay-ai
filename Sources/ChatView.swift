@@ -73,7 +73,10 @@ struct ChatView: View {
         }
         .background(ChatBackground(theme: chatTheme))
         .fullScreenCover(isPresented: $showVoiceMode) {
-            VoiceModeView(onSend: { text in
+            VoiceLauncher(onSend: { text, frame in
+                if let frame, let att = ImageStore.save(imageData: frame) {
+                    pendingImages.append(att)
+                }
                 input = text
                 send()
             })
@@ -97,12 +100,12 @@ struct ChatView: View {
             .environmentObject(settings)
             .preferredColorScheme(settings.appearance.colorScheme)
         }
-        .alert("เปลี่ยนชื่อแชต", isPresented: $showRename) {
-            TextField("ชื่อแชต", text: $renameText)
-            Button("บันทึก") {
+        .alert(tr("เปลี่ยนชื่อแชต"), isPresented: $showRename) {
+            TextField(tr("ชื่อแชต"), text: $renameText)
+            Button(tr("บันทึก")) {
                 if let id = store.currentID { store.rename(id, to: renameText) }
             }
-            Button("ยกเลิก", role: .cancel) {}
+            Button(tr("ยกเลิก"), role: .cancel) {}
         }
         .fullScreenCover(item: $openArtifact) { ref in
             let versions = ArtifactParser.versions(of: ref.artifactID, in: store.current?.messages ?? [])
@@ -114,13 +117,13 @@ struct ChatView: View {
             ArtifactListView(messages: store.current?.messages ?? [])
                 .preferredColorScheme(settings.appearance.colorScheme)
         }
-        .confirmationDialog("ลบแชตนี้?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("ลบ", role: .destructive) {
+        .confirmationDialog(tr("ลบแชตนี้?"), isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(tr("ลบ"), role: .destructive) {
                 if let id = store.currentID { store.delete(id) }
             }
-            Button("ยกเลิก", role: .cancel) {}
+            Button(tr("ยกเลิก"), role: .cancel) {}
         } message: {
-            Text("ลบแล้วกู้คืนไม่ได้")
+            Text(tr("ลบแล้วกู้คืนไม่ได้"))
         }
     }
 
@@ -177,22 +180,22 @@ struct ChatView: View {
             Button {
                 store.toggleStar(conv.id)
             } label: {
-                Label(conv.isStarred ? "เลิกปักหมุด" : "ปักหมุด", systemImage: conv.isStarred ? "pin.slash" : "pin")
+                Label(conv.isStarred ? tr("เลิกปักหมุด") : tr("ปักหมุด"), systemImage: conv.isStarred ? "pin.slash" : "pin")
             }
             Divider()
             ShareLink(item: conv.markdown) {
-                Label("แชร์", systemImage: "square.and.arrow.up")
+                Label(tr("แชร์"), systemImage: "square.and.arrow.up")
             }
             Button {
                 withAnimation(Theme.spring) { findActive = true }
             } label: {
-                Label("ค้นหาในแชต", systemImage: "magnifyingglass")
+                Label(tr("ค้นหาในแชต"), systemImage: "magnifyingglass")
             }
             Button {
                 renameText = conv.title
                 showRename = true
             } label: {
-                Label("เปลี่ยนชื่อ", systemImage: "pencil")
+                Label(tr("เปลี่ยนชื่อ"), systemImage: "pencil")
             }
             Menu {
                 ForEach(ChatTheme.allCases) { theme in
@@ -210,13 +213,13 @@ struct ChatView: View {
                     }
                 }
             } label: {
-                Label("ธีมแชต", systemImage: "paintpalette")
+                Label(tr("ธีมแชต"), systemImage: "paintpalette")
             }
             if ArtifactParser.containsArtifacts(conv.messages) {
                 Button {
                     showArtifactList = true
                 } label: {
-                    Label("Artifacts ในแชตนี้", systemImage: "square.on.square")
+                    Label(tr("Artifacts ในแชตนี้"), systemImage: "square.on.square")
                 }
             }
             if !store.projects.isEmpty {
@@ -237,18 +240,18 @@ struct ChatView: View {
                         Button {
                             store.move(conv.id, to: nil)
                         } label: {
-                            Label("เอาออกจากโปรเจกต์", systemImage: "folder.badge.minus")
+                            Label(tr("เอาออกจากโปรเจกต์"), systemImage: "folder.badge.minus")
                         }
                     }
                 } label: {
-                    Label("ย้ายไปโปรเจกต์", systemImage: "folder")
+                    Label(tr("ย้ายไปโปรเจกต์"), systemImage: "folder")
                 }
             }
             Divider()
             Button(role: .destructive) {
                 confirmDelete = true
             } label: {
-                Label("ลบ", systemImage: "trash")
+                Label(tr("ลบ"), systemImage: "trash")
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -270,7 +273,7 @@ struct ChatView: View {
         return HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.textTertiary)
-                TextField("ค้นหาในแชต", text: $findQuery)
+                TextField(tr("ค้นหาในแชต"), text: $findQuery)
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)
                     .onSubmit { jump(matches, by: 1, proxy: proxy) }
@@ -292,7 +295,7 @@ struct ChatView: View {
                 Image(systemName: "chevron.down").frame(width: 34, height: 40)
             }
             .disabled(matches.isEmpty)
-            Button("เสร็จ") {
+            Button(tr("เสร็จ")) {
                 withAnimation(Theme.spring) {
                     findActive = false
                     findQuery = ""
@@ -386,7 +389,7 @@ struct ChatView: View {
                         .transition(.rise)
                     }
                     if !store.isStreaming {
-                        Text("Clay เป็น AI และอาจผิดพลาดได้ ควรตรวจสอบข้อมูลสำคัญ")
+                        Text(tr("Clay เป็น AI และอาจผิดพลาดได้ ควรตรวจสอบข้อมูลสำคัญ"))
                             .font(.caption)
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.top, -6)
@@ -498,9 +501,9 @@ struct EmptyStateView: View {
     @State private var appeared = false
 
     private var greeting: String {
-        let days = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"]
+        let days = [tr("อาทิตย์"), tr("จันทร์"), tr("อังคาร"), tr("พุธ"), tr("พฤหัสบดี"), tr("ศุกร์"), tr("เสาร์")]
         let weekday = Calendar.current.component(.weekday, from: Date())
-        let base = "สุขสันต์วัน" + days[max(0, min(6, weekday - 1))]
+        let base = tr("สุขสันต์วัน") + days[max(0, min(6, weekday - 1))]
         let name = settings.userName.trimmingCharacters(in: .whitespaces)
         return name.isEmpty ? base : "\(base), \(name)"
     }
@@ -553,11 +556,11 @@ struct IncognitoEmptyView: View {
                 .foregroundStyle(Theme.textPrimary)
                 .scaleEffect(appeared ? 1 : 0.7)
                 .opacity(appeared ? 1 : 0)
-            Text("แชตไม่ระบุตัวตน")
+            Text(tr("แชตไม่ระบุตัวตน"))
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.top, 6)
-            Text("แชตนี้จะไม่ถูกบันทึกในประวัติ ไม่ถูกใช้ในความจำ\nและจะหายไปเมื่อคุณออกจากแชต")
+            Text(tr("แชตนี้จะไม่ถูกบันทึกในประวัติ ไม่ถูกใช้ในความจำ\nและจะหายไปเมื่อคุณออกจากแชต"))
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
@@ -637,14 +640,14 @@ struct EditMessageSheet: View {
                 .padding(12)
                 .scrollContentBackground(.hidden)
                 .background(Theme.background)
-                .navigationTitle("แก้ไขข้อความ")
+                .navigationTitle(tr("แก้ไขข้อความ"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("ยกเลิก") { dismiss() }
+                        Button(tr("ยกเลิก")) { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("ส่ง") { onSubmit() }
+                        Button(tr("ส่ง")) { onSubmit() }
                             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }

@@ -59,7 +59,7 @@ enum Biometrics {
         switch ctx.biometryType {
         case .faceID: return "Face ID"
         case .touchID: return "Touch ID"
-        default: return "รหัสผ่านเครื่อง"
+        default: return tr("รหัสผ่านเครื่อง")
         }
     }
 
@@ -91,12 +91,12 @@ struct LockView: View {
         VStack(spacing: 24) {
             Spacer()
             MaliLogo(size: 84)
-            Text("Clay ถูกล็อกอยู่")
+            Text(tr("Clay ถูกล็อกอยู่"))
                 .font(.system(size: 24, weight: .regular, design: .serif))
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
             Button(action: unlock) {
-                Label("ปลดล็อกด้วย \(Biometrics.label)", systemImage: Biometrics.icon)
+                Label(trf("ปลดล็อกด้วย %@", Biometrics.label), systemImage: Biometrics.icon)
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -113,7 +113,7 @@ struct LockView: View {
     }
 
     private func unlock() {
-        Biometrics.authenticate(reason: "ปลดล็อกเพื่อเปิดแชตของคุณ") { ok in
+        Biometrics.authenticate(reason: tr("ปลดล็อกเพื่อเปิดแชตของคุณ")) { ok in
             if ok { onUnlock() }
         }
     }
@@ -178,26 +178,34 @@ struct OnboardingView: View {
     // Step 0
     private var welcome: some View {
         VStack(spacing: 20) {
+            Picker("Language / ภาษา", selection: $settings.language) {
+                ForEach(AppLanguage.allCases) { lang in
+                    Text(lang.label).tag(lang)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 200)
+            .padding(.top, 12)
             Spacer()
             MaliLogo(size: 104)
             Text("Clay")
                 .font(.system(size: 44, weight: .regular, design: .serif))
                 .foregroundStyle(Theme.textPrimary)
-            Text("ผู้ช่วย AI ส่วนตัวของคุณ\nคิด เขียน ค้นหา และสร้างไปด้วยกัน")
+            Text(tr("ผู้ช่วย AI ส่วนตัวของคุณ\nคิด เขียน ค้นหา และสร้างไปด้วยกัน"))
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
             Spacer()
             VStack(alignment: .leading, spacing: 14) {
-                feature("bubble.left.and.text.bubble.right", "คุยได้ทุกเรื่อง ภาษาไทยลื่นไหล")
-                feature("photo.on.rectangle.angled", "ส่งรูปและ PDF ให้ช่วยอ่าน")
-                feature("square.stack.3d.up", "สร้างหน้าเว็บ เกม และแผนภาพ")
-                feature("lock.shield", "แชตเก็บในเครื่องคุณเท่านั้น")
+                feature("bubble.left.and.text.bubble.right", tr("คุยได้ทุกเรื่อง ภาษาไทยลื่นไหล"))
+                feature("photo.on.rectangle.angled", tr("ส่งรูปและ PDF ให้ช่วยอ่าน"))
+                feature("square.stack.3d.up", tr("สร้างหน้าเว็บ เกม และแผนภาพ"))
+                feature("lock.shield", tr("แชตเก็บในเครื่องคุณเท่านั้น"))
             }
             .padding(.horizontal, 32)
             Spacer()
-            primaryButton("เริ่มต้นใช้งาน") { go(.name) }
-            Text("สร้างโดย Claycover'Teams")
+            primaryButton(tr("เริ่มต้นใช้งาน")) { go(.name) }
+            Text(tr("สร้างโดย Claycover'Teams"))
                 .font(.caption)
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.top, -8)
@@ -220,13 +228,13 @@ struct OnboardingView: View {
     // Step 1
     private var nameStep: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("ให้เราเรียกคุณว่าอะไรดี?")
+            Text(tr("ให้เราเรียกคุณว่าอะไรดี?"))
                 .font(.system(size: 30, weight: .regular, design: .serif))
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.top, 40)
-            Text("ใช้สำหรับทักทาย และให้ AI รู้จักคุณ")
+            Text(tr("ใช้สำหรับทักทาย และให้ AI รู้จักคุณ"))
                 .foregroundStyle(Theme.textSecondary)
-            TextField("ชื่อของคุณ", text: $name)
+            TextField(tr("ชื่อของคุณ"), text: $name)
                 .font(.title3)
                 .padding(16)
                 .background(Theme.composer)
@@ -236,7 +244,7 @@ struct OnboardingView: View {
                 .submitLabel(.next)
                 .onSubmit { saveName() }
             Spacer()
-            primaryButton(name.trimmingCharacters(in: .whitespaces).isEmpty ? "ข้าม" : "ต่อไป") { saveName() }
+            primaryButton(name.trimmingCharacters(in: .whitespaces).isEmpty ? tr("ข้าม") : tr("ต่อไป")) { saveName() }
                 .padding(.horizontal, -24)
         }
         .padding(.horizontal, 24)
@@ -252,16 +260,16 @@ struct OnboardingView: View {
     private var connectStep: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("เชื่อมต่อ AI")
+                Text(tr("เชื่อมต่อ AI"))
                     .font(.system(size: 30, weight: .regular, design: .serif))
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.top, 40)
-                Text("เลือกผู้ให้บริการแล้ววาง API key\nkey จะเก็บในเครื่องนี้อย่างปลอดภัย (Keychain)")
+                Text(tr("เลือกผู้ให้บริการแล้ววาง API key\nkey จะเก็บในเครื่องนี้อย่างปลอดภัย (Keychain)"))
                     .foregroundStyle(Theme.textSecondary)
 
-                providerCard(.gemini, title: "Gemini", subtitle: "ของ Google · มีโควตาใช้ฟรี", badge: "แนะนำเริ่มต้น")
-                providerCard(.groq, title: "Groq", subtitle: "ฟรี · เร็วมาก เก่งโค้ด", badge: nil)
-                providerCard(.anthropic, title: "Claude", subtitle: "ของ Anthropic · จ่ายตามการใช้งาน", badge: nil)
+                providerCard(.gemini, title: "Gemini", subtitle: tr("ของ Google · มีโควตาใช้ฟรี"), badge: tr("แนะนำเริ่มต้น"))
+                providerCard(.groq, title: "Groq", subtitle: tr("ฟรี · เร็วมาก เก่งโค้ด"), badge: nil)
+                providerCard(.anthropic, title: "Claude", subtitle: tr("ของ Anthropic · จ่ายตามการใช้งาน"), badge: nil)
 
                 SecureField(keyPlaceholder, text: $key)
                     .textInputAutocapitalization(.never)
@@ -274,14 +282,14 @@ struct OnboardingView: View {
 
                 HStack {
                     Link(destination: keyURL) {
-                        Label("ยังไม่มี key? กดเพื่อสร้าง", systemImage: "arrow.up.right.square")
+                        Label(tr("ยังไม่มี key? กดเพื่อสร้าง"), systemImage: "arrow.up.right.square")
                             .font(.footnote)
                     }
                     Spacer()
                     Button {
                         if let s = UIPasteboard.general.string { key = s.trimmingCharacters(in: .whitespacesAndNewlines) }
                     } label: {
-                        Label("วาง", systemImage: "doc.on.clipboard")
+                        Label(tr("วาง"), systemImage: "doc.on.clipboard")
                             .font(.footnote)
                     }
                 }
@@ -300,12 +308,12 @@ struct OnboardingView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
 
-                primaryButton(checking ? "กำลังตรวจสอบ…" : "ตรวจสอบและเชื่อมต่อ", loading: checking) { checkKey() }
+                primaryButton(checking ? tr("กำลังตรวจสอบ…") : tr("ตรวจสอบและเชื่อมต่อ"), loading: checking) { checkKey() }
                     .padding(.horizontal, -24)
                     .disabled(key.trimmingCharacters(in: .whitespaces).isEmpty || checking)
                     .opacity(key.trimmingCharacters(in: .whitespaces).isEmpty ? 0.5 : 1)
 
-                Button("ข้ามไปก่อน ใส่ทีหลังได้ในตั้งค่า") { go(.lock) }
+                Button(tr("ข้ามไปก่อน ใส่ทีหลังได้ในตั้งค่า")) { go(.lock) }
                     .font(.footnote)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -339,7 +347,7 @@ struct OnboardingView: View {
                                 .background(Capsule().fill(Theme.accent.opacity(0.14)))
                         }
                     }
-                    Text(locked ? "ล็อกอยู่ · ยังใช้ไม่ได้" : subtitle).font(.footnote).foregroundStyle(Theme.textSecondary)
+                    Text(locked ? tr("ล็อกอยู่ · ยังใช้ไม่ได้") : subtitle).font(.footnote).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
                 if locked {
@@ -359,9 +367,9 @@ struct OnboardingView: View {
 
     private var keyPlaceholder: String {
         switch provider {
-        case .gemini: return "วาง Gemini API key (AIza…)"
-        case .groq: return "วาง Groq API key (gsk_…)"
-        case .anthropic: return "วาง Claude API key (sk-ant-…)"
+        case .gemini: return tr("วาง Gemini API key (AIza…)")
+        case .groq: return tr("วาง Groq API key (gsk_…)")
+        case .anthropic: return tr("วาง Claude API key (sk-ant-…)")
         }
     }
 
@@ -412,13 +420,13 @@ struct OnboardingView: View {
             Image(systemName: Biometrics.icon)
                 .font(.system(size: 64, weight: .light))
                 .foregroundStyle(Theme.accent)
-            Text("ล็อกแชตของคุณ")
+            Text(tr("ล็อกแชตของคุณ"))
                 .font(.system(size: 30, weight: .regular, design: .serif))
                 .foregroundStyle(Theme.textPrimary)
-            Text("ต้องสแกน \(Biometrics.label) ทุกครั้งที่เปิดแอป\nกันคนอื่นแอบอ่านแชต")
+            Text(trf("ต้องสแกน %@ ทุกครั้งที่เปิดแอป\nกันคนอื่นแอบอ่านแชต", Biometrics.label))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textSecondary)
-            Toggle("เปิดล็อกด้วย \(Biometrics.label)", isOn: $lockEnabled)
+            Toggle(trf("เปิดล็อกด้วย %@", Biometrics.label), isOn: $lockEnabled)
                 .padding(16)
                 .background(Theme.composer)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -427,14 +435,14 @@ struct OnboardingView: View {
                 .disabled(!Biometrics.available)
                 .onChange(of: lockEnabled) {
                     if lockEnabled {
-                        Biometrics.authenticate(reason: "ยืนยันเพื่อเปิดการล็อกแอป") { ok in
+                        Biometrics.authenticate(reason: tr("ยืนยันเพื่อเปิดการล็อกแอป")) { ok in
                             if !ok { lockEnabled = false }
                         }
                     }
                 }
             Spacer()
             Spacer()
-            primaryButton("เริ่มแชตเลย") {
+            primaryButton(tr("เริ่มแชตเลย")) {
                 settings.appLockEnabled = lockEnabled
                 withAnimation(.easeInOut(duration: 0.35)) {
                     settings.hasOnboarded = true

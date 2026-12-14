@@ -13,12 +13,12 @@ struct Artifact: Identifiable, Hashable {
 
     var typeLabel: String {
         switch type {
-        case "html": return "หน้าเว็บ"
+        case "html": return tr("หน้าเว็บ")
         case "react": return "React"
-        case "svg": return "ภาพ SVG"
-        case "mermaid": return "แผนภาพ"
-        case "markdown": return "เอกสาร"
-        default: return language.isEmpty ? "โค้ด" : "โค้ด \(language)"
+        case "svg": return tr("ภาพ SVG")
+        case "mermaid": return tr("แผนภาพ")
+        case "markdown": return tr("เอกสาร")
+        default: return language.isEmpty ? tr("โค้ด") : trf("โค้ด %@", language)
         }
     }
 
@@ -453,8 +453,8 @@ struct ArtifactCard: View {
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     Text(artifact.isComplete
-                         ? "\(artifact.typeLabel) · แตะเพื่อเปิด"
-                         : "กำลังสร้าง… \(artifact.content.components(separatedBy: "\n").count) บรรทัด")
+                         ? trf("%@ · แตะเพื่อเปิด", artifact.typeLabel)
+                         : trf("กำลังสร้าง… %@ บรรทัด", artifact.content.components(separatedBy: "\n").count))
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -545,7 +545,7 @@ struct ArtifactViewer: View {
                             .background(Color.white)
                     }
                 } else {
-                    Text("ไม่พบ Artifact")
+                    Text(tr("ไม่พบ Artifact"))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -554,7 +554,7 @@ struct ArtifactViewer: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("ปิด") { dismiss() }
+                    Button(tr("ปิด")) { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if let a = current {
@@ -563,18 +563,18 @@ struct ArtifactViewer: View {
                                 Button {
                                     showCode.toggle()
                                 } label: {
-                                    Label(showCode ? "ดูพรีวิว" : "ดูโค้ด",
+                                    Label(showCode ? tr("ดูพรีวิว") : tr("ดูโค้ด"),
                                           systemImage: showCode ? "eye" : "chevron.left.forwardslash.chevron.right")
                                 }
                             }
                             Button {
                                 UIPasteboard.general.string = a.content
                             } label: {
-                                Label("คัดลอกโค้ด", systemImage: "doc.on.doc")
+                                Label(tr("คัดลอกโค้ด"), systemImage: "doc.on.doc")
                             }
                             if let url = exportFile(a) {
                                 ShareLink(item: url) {
-                                    Label("แชร์เป็นไฟล์ .\(a.fileExtension)", systemImage: "square.and.arrow.up")
+                                    Label(trf("แชร์เป็นไฟล์ .%@", a.fileExtension), systemImage: "square.and.arrow.up")
                                 }
                             }
                         } label: {
@@ -594,9 +594,9 @@ struct ArtifactViewer: View {
         if let a = current {
             HStack(spacing: 14) {
                 if a.canPreview {
-                    Picker("โหมด", selection: $showCode) {
-                        Text("พรีวิว").tag(false)
-                        Text("โค้ด").tag(true)
+                    Picker(tr("โหมด"), selection: $showCode) {
+                        Text(tr("พรีวิว")).tag(false)
+                        Text(tr("โค้ด")).tag(true)
                     }
                     .pickerStyle(.segmented)
                     .frame(maxWidth: 180)
@@ -667,7 +667,7 @@ struct ArtifactListView: View {
         NavigationStack {
             List {
                 if items.isEmpty {
-                    Text("ยังไม่มี Artifact ในแชตนี้")
+                    Text(tr("ยังไม่มี Artifact ในแชตนี้"))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 ForEach(items) { item in
@@ -682,7 +682,7 @@ struct ArtifactListView: View {
                                 Text(item.artifact.title)
                                     .foregroundStyle(Theme.textPrimary)
                                 Text(item.versions > 1
-                                     ? "\(item.artifact.typeLabel) · \(item.versions) เวอร์ชัน"
+                                     ? trf("%@ · %@ เวอร์ชัน", item.artifact.typeLabel, item.versions)
                                      : item.artifact.typeLabel)
                                     .font(.caption)
                                     .foregroundStyle(Theme.textSecondary)
@@ -695,7 +695,7 @@ struct ArtifactListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("เสร็จ") { dismiss() }
+                    Button(tr("เสร็จ")) { dismiss() }
                 }
             }
         }

@@ -290,7 +290,7 @@ struct CodeBlockView: View {
                     Button {
                         showPreview = true
                     } label: {
-                        Label("พรีวิว", systemImage: "play.rectangle")
+                        Label(tr("พรีวิว"), systemImage: "play.rectangle")
                             .font(.caption)
                             .foregroundStyle(Theme.accent)
                     }
@@ -302,7 +302,7 @@ struct CodeBlockView: View {
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
                 } label: {
-                    Label(copied ? "คัดลอกแล้ว" : "คัดลอก", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? tr("คัดลอกแล้ว") : tr("คัดลอก"), systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }

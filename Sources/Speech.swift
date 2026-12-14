@@ -6,6 +6,29 @@ import WebKit
 
 // MARK: - Speech to text (voice input)
 
+/// Which language the mic listens for. Separate from the app language so a Thai speaker can use
+/// the app in English and still talk in Thai.
+enum SpeechLanguage: String, CaseIterable, Identifiable {
+    case th = "th-TH"
+    case en = "en-US"
+
+    var id: String { rawValue }
+    var short: String { self == .th ? "ไทย" : "EN" }
+    var label: String { self == .th ? "ไทย" : "English" }
+
+    static var current: SpeechLanguage {
+        get {
+            if let raw = UserDefaults.standard.string(forKey: "speechLanguage"),
+               let lang = SpeechLanguage(rawValue: raw) { return lang }
+            // Default: Thai if the phone has Thai as a language or a Thai keyboard, or the app is in Thai.
+            let thaiLanguage = Locale.preferredLanguages.contains { $0.hasPrefix("th") }
+            let thaiKeyboard = UITextInputMode.activeInputModes.contains { ($0.primaryLanguage ?? "").hasPrefix("th") }
+            return (thaiLanguage || thaiKeyboard || L10n.language == .th) ? .th : .en
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "speechLanguage") }
+    }
+}
+
 final class SpeechRecognizer: ObservableObject {
     @Published var transcript = ""
     @Published var isRecording = false
@@ -23,7 +46,7 @@ final class SpeechRecognizer: ObservableObject {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 guard status == .authorized else {
-                    self.errorMessage = "ยังไม่ได้อนุญาตการรู้จำเสียง เปิดได้ที่ ตั้งค่า → Clay"
+                    self.errorMessage = tr("ยังไม่ได้อนุญาตการรู้จำเสียง เปิดได้ที่ ตั้งค่า → Clay")
                     return
                 }
                 AVAudioApplication.requestRecordPermission { granted in
@@ -31,7 +54,7 @@ final class SpeechRecognizer: ObservableObject {
                         if granted {
                             self.begin(localeIdentifier: localeIdentifier)
                         } else {
-                            self.errorMessage = "ยังไม่ได้อนุญาตไมโครโฟน เปิดได้ที่ ตั้งค่า → Clay"
+                            self.errorMessage = tr("ยังไม่ได้อนุญาตไมโครโฟน เปิดได้ที่ ตั้งค่า → Clay")
                         }
                     }
                 }
@@ -47,7 +70,7 @@ final class SpeechRecognizer: ObservableObject {
 
             let maybeRec = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)) ?? SFSpeechRecognizer()
             guard let rec = maybeRec, rec.isAvailable else {
-                errorMessage = "ตอนนี้ใช้การรู้จำเสียงไม่ได้ ลองใหม่อีกครั้ง"
+                errorMessage = tr("ตอนนี้ใช้การรู้จำเสียงไม่ได้ ลองใหม่อีกครั้ง")
                 return
             }
             recognizer = rec
@@ -214,11 +237,11 @@ struct PreviewSheet: View {
         NavigationStack {
             WebPreview(html: document)
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("พรีวิว")
+                .navigationTitle(tr("พรีวิว"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("ปิด") { dismiss() }
+                        Button(tr("ปิด")) { dismiss() }
                     }
                     ToolbarItem(placement: .topBarLeading) {
                         ShareLink(item: code) {

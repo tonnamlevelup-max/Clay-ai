@@ -51,17 +51,17 @@ struct SidebarView: View {
                     let shownRecent = showAll || !search.isEmpty ? recent : Array(recent.prefix(12))
 
                     if !starred.isEmpty {
-                        sectionHeader("ปักหมุด")
+                        sectionHeader(tr("ปักหมุด"))
                         ForEach(starred) { row($0) }
                     }
                     if !recent.isEmpty {
-                        sectionHeader("ล่าสุด")
+                        sectionHeader(tr("ล่าสุด"))
                         ForEach(shownRecent) { row($0) }
                         if shownRecent.count < recent.count {
                             Button {
                                 withAnimation(Theme.spring) { showAll = true }
                             } label: {
-                                Text("แสดงเพิ่ม")
+                                Text(tr("แสดงเพิ่ม"))
                                     .font(.body)
                                     .foregroundStyle(Theme.textTertiary)
                                     .padding(.horizontal, 12)
@@ -71,7 +71,7 @@ struct SidebarView: View {
                         }
                     }
                     if filtered.isEmpty {
-                        Text(search.isEmpty ? "ยังไม่มีแชต" : "ไม่พบแชตที่ค้นหา")
+                        Text(search.isEmpty ? tr("ยังไม่มีแชต") : tr("ไม่พบแชตที่ค้นหา"))
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .padding(16)
@@ -89,7 +89,7 @@ struct SidebarView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(Theme.textTertiary)
-                    TextField("ค้นหา", text: $search)
+                    TextField(tr("ค้นหา"), text: $search)
                         .textInputAutocapitalization(.never)
                     if !search.isEmpty {
                         Button { search = "" } label: {
@@ -155,20 +155,20 @@ struct SidebarView: View {
             .environmentObject(settings)
             .preferredColorScheme(settings.appearance.colorScheme)
         }
-        .alert("เปลี่ยนชื่อแชต", isPresented: $showRename) {
-            TextField("ชื่อแชต", text: $renameText)
-            Button("บันทึก") {
+        .alert(tr("เปลี่ยนชื่อแชต"), isPresented: $showRename) {
+            TextField(tr("ชื่อแชต"), text: $renameText)
+            Button(tr("บันทึก")) {
                 if let id = renameID { store.rename(id, to: renameText) }
             }
-            Button("ยกเลิก", role: .cancel) {}
+            Button(tr("ยกเลิก"), role: .cancel) {}
         }
-        .confirmationDialog("ลบแชตนี้?", isPresented: $showDelete, titleVisibility: .visible) {
-            Button("ลบ", role: .destructive) {
+        .confirmationDialog(tr("ลบแชตนี้?"), isPresented: $showDelete, titleVisibility: .visible) {
+            Button(tr("ลบ"), role: .destructive) {
                 if let id = deleteID { store.delete(id) }
             }
-            Button("ยกเลิก", role: .cancel) {}
+            Button(tr("ยกเลิก"), role: .cancel) {}
         } message: {
-            Text("ลบแล้วกู้คืนไม่ได้")
+            Text(tr("ลบแล้วกู้คืนไม่ได้"))
         }
     }
 
@@ -220,14 +220,14 @@ struct SidebarView: View {
             Button {
                 store.toggleStar(c.id)
             } label: {
-                Label(c.isStarred ? "เลิกปักหมุด" : "ปักหมุด", systemImage: c.isStarred ? "pin.slash" : "pin")
+                Label(c.isStarred ? tr("เลิกปักหมุด") : tr("ปักหมุด"), systemImage: c.isStarred ? "pin.slash" : "pin")
             }
             Button {
                 renameID = c.id
                 renameText = c.title
                 showRename = true
             } label: {
-                Label("เปลี่ยนชื่อ", systemImage: "pencil")
+                Label(tr("เปลี่ยนชื่อ"), systemImage: "pencil")
             }
             if !store.projects.isEmpty {
                 Menu {
@@ -247,18 +247,18 @@ struct SidebarView: View {
                         Button {
                             store.move(c.id, to: nil)
                         } label: {
-                            Label("เอาออกจากโปรเจกต์", systemImage: "folder.badge.minus")
+                            Label(tr("เอาออกจากโปรเจกต์"), systemImage: "folder.badge.minus")
                         }
                     }
                 } label: {
-                    Label("ย้ายไปโปรเจกต์", systemImage: "folder")
+                    Label(tr("ย้ายไปโปรเจกต์"), systemImage: "folder")
                 }
             }
             Button(role: .destructive) {
                 deleteID = c.id
                 showDelete = true
             } label: {
-                Label("ลบ", systemImage: "trash")
+                Label(tr("ลบ"), systemImage: "trash")
             }
         }
     }
@@ -272,7 +272,7 @@ struct SidebarView: View {
                     withAnimation(.easeInOut(duration: 0.2)) { projectsExpanded.toggle() }
                 } label: {
                     HStack(spacing: 4) {
-                        Text("โปรเจกต์")
+                        Text(tr("โปรเจกต์"))
                             .font(.caption2.weight(.semibold))
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .bold))
@@ -304,7 +304,7 @@ struct SidebarView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "folder.badge.plus")
                                 .foregroundStyle(Theme.accent)
-                            Text("สร้างโปรเจกต์แรก")
+                            Text(tr("สร้างโปรเจกต์แรก"))
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.textPrimary)
                             Spacer()

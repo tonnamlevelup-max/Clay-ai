@@ -28,7 +28,7 @@ struct ProjectEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("ชื่อโปรเจกต์ เช่น เกม Roblox", text: $name)
+                    TextField(tr("ชื่อโปรเจกต์ เช่น เกม Roblox"), text: $name)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 10) {
                         ForEach(Self.emojis, id: \.self) { e in
                             Text(e)
@@ -42,7 +42,7 @@ struct ProjectEditorView: View {
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    Text("ชื่อและไอคอน")
+                    Text(tr("ชื่อและไอคอน"))
                 }
 
                 Section {
@@ -50,9 +50,9 @@ struct ProjectEditorView: View {
                         .frame(minHeight: 120)
                         .font(.callout)
                 } header: {
-                    Text("คำสั่งสำหรับโปรเจกต์")
+                    Text(tr("คำสั่งสำหรับโปรเจกต์"))
                 } footer: {
-                    Text("AI จะทำตามนี้ทุกแชตในโปรเจกต์ เช่น \"ช่วยเขียนสคริปต์ Lua สำหรับ Roblox Studio อธิบายเป็นภาษาไทย ใส่คอมเมนต์ในโค้ดเสมอ\"")
+                    Text(tr("AI จะทำตามนี้ทุกแชตในโปรเจกต์ เช่น \"ช่วยเขียนสคริปต์ Lua สำหรับ Roblox Studio อธิบายเป็นภาษาไทย ใส่คอมเมนต์ในโค้ดเสมอ\""))
                 }
 
                 Section {
@@ -75,33 +75,33 @@ struct ProjectEditorView: View {
                     Button {
                         showImporter = true
                     } label: {
-                        Label("เพิ่มไฟล์ (PDF, ข้อความ, โค้ด)", systemImage: "plus")
+                        Label(tr("เพิ่มไฟล์ (PDF, ข้อความ, โค้ด)"), systemImage: "plus")
                     }
                 } header: {
-                    Text("ไฟล์อ้างอิง (\(files.count))")
+                    Text(trf("ไฟล์อ้างอิง (%@)", files.count))
                 } footer: {
-                    Text("AI จะอ่านไฟล์เหล่านี้ทุกครั้งที่คุยในโปรเจกต์ ไฟล์ยิ่งเยอะยิ่งใช้โควตามากขึ้น ปัดซ้ายเพื่อลบ")
+                    Text(tr("AI จะอ่านไฟล์เหล่านี้ทุกครั้งที่คุยในโปรเจกต์ ไฟล์ยิ่งเยอะยิ่งใช้โควตามากขึ้น ปัดซ้ายเพื่อลบ"))
                 }
 
                 if !isNew {
                     Section {
-                        Button("ลบโปรเจกต์", role: .destructive) { confirmDelete = true }
+                        Button(tr("ลบโปรเจกต์"), role: .destructive) { confirmDelete = true }
                     } footer: {
-                        Text("แชตในโปรเจกต์จะไม่ถูกลบ แต่จะกลายเป็นแชตทั่วไป")
+                        Text(tr("แชตในโปรเจกต์จะไม่ถูกลบ แต่จะกลายเป็นแชตทั่วไป"))
                     }
                 }
             }
-            .navigationTitle(isNew ? "โปรเจกต์ใหม่" : "แก้ไขโปรเจกต์")
+            .navigationTitle(isNew ? tr("โปรเจกต์ใหม่") : tr("แก้ไขโปรเจกต์"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("ยกเลิก") {
+                    Button(tr("ยกเลิก")) {
                         if isNew { for f in files { FileStore.delete(f) } }
                         dismiss()
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isNew ? "สร้าง" : "บันทึก") { save() }
+                    Button(isNew ? tr("สร้าง") : tr("บันทึก")) { save() }
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -123,20 +123,20 @@ struct ProjectEditorView: View {
                     importError = error.localizedDescription
                 }
             }
-            .alert("เพิ่มไฟล์ไม่สำเร็จ", isPresented: Binding(
+            .alert(tr("เพิ่มไฟล์ไม่สำเร็จ"), isPresented: Binding(
                 get: { importError != nil },
                 set: { if !$0 { importError = nil } }
             )) {
-                Button("ตกลง", role: .cancel) { importError = nil }
+                Button(tr("ตกลง"), role: .cancel) { importError = nil }
             } message: {
                 Text(importError ?? "")
             }
-            .confirmationDialog("ลบโปรเจกต์นี้?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("ลบโปรเจกต์", role: .destructive) {
+            .confirmationDialog(tr("ลบโปรเจกต์นี้?"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button(tr("ลบโปรเจกต์"), role: .destructive) {
                     if let id = projectID { store.deleteProject(id) }
                     dismiss()
                 }
-                Button("ยกเลิก", role: .cancel) {}
+                Button(tr("ยกเลิก"), role: .cancel) {}
             }
             .onAppear(perform: loadProject)
         }
@@ -198,7 +198,7 @@ struct ProjectDetailView: View {
                                         Text(project.name)
                                             .font(.system(size: 22, weight: .semibold, design: .serif))
                                             .foregroundStyle(Theme.textPrimary)
-                                        Text("\(store.conversations(in: projectID).count) แชต · \(project.files.count) ไฟล์")
+                                        Text(trf("%@ แชต · %@ ไฟล์", store.conversations(in: projectID).count, project.files.count))
                                             .font(.caption)
                                             .foregroundStyle(Theme.textSecondary)
                                     }
@@ -213,7 +213,7 @@ struct ProjectDetailView: View {
                                     dismiss()
                                     onNewChat()
                                 } label: {
-                                    Label("แชตใหม่ในโปรเจกต์นี้", systemImage: "plus.bubble")
+                                    Label(tr("แชตใหม่ในโปรเจกต์นี้"), systemImage: "plus.bubble")
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(.white)
                                         .frame(maxWidth: .infinity)
@@ -228,7 +228,7 @@ struct ProjectDetailView: View {
                         }
 
                         if !project.files.isEmpty {
-                            Section("ไฟล์อ้างอิง") {
+                            Section(tr("ไฟล์อ้างอิง")) {
                                 ForEach(project.files) { file in
                                     Label(file.displayName, systemImage: file.isPDF ? "doc.richtext" : "doc.plaintext")
                                         .lineLimit(1)
@@ -236,10 +236,10 @@ struct ProjectDetailView: View {
                             }
                         }
 
-                        Section("แชตในโปรเจกต์") {
+                        Section(tr("แชตในโปรเจกต์")) {
                             let chats = store.conversations(in: projectID)
                             if chats.isEmpty {
-                                Text("ยังไม่มีแชต")
+                                Text(tr("ยังไม่มีแชต"))
                                     .foregroundStyle(Theme.textSecondary)
                             }
                             ForEach(chats) { c in
@@ -260,18 +260,18 @@ struct ProjectDetailView: View {
                         }
                     }
                 } else {
-                    Text("ไม่พบโปรเจกต์")
+                    Text(tr("ไม่พบโปรเจกต์"))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
-            .navigationTitle("โปรเจกต์")
+            .navigationTitle(tr("โปรเจกต์"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("ปิด") { dismiss() }
+                    Button(tr("ปิด")) { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("แก้ไข") { showEditor = true }
+                    Button(tr("แก้ไข")) { showEditor = true }
                 }
             }
             .sheet(isPresented: $showEditor) {
@@ -297,14 +297,14 @@ struct MemoryListView: View {
     var body: some View {
         List {
             Section {
-                Toggle("ให้ AI จำเรื่องสำคัญอัตโนมัติ", isOn: $settings.memoryEnabled)
+                Toggle(tr("ให้ AI จำเรื่องสำคัญอัตโนมัติ"), isOn: $settings.memoryEnabled)
             } footer: {
-                Text("AI จะเก็บข้อมูลที่ควรจำจากแชต เช่น ชื่อ งาน หรือสิ่งที่ชอบ แล้วนำไปใช้ในทุกแชต ข้อมูลเก็บในเครื่องนี้เท่านั้น")
+                Text(tr("AI จะเก็บข้อมูลที่ควรจำจากแชต เช่น ชื่อ งาน หรือสิ่งที่ชอบ แล้วนำไปใช้ในทุกแชต ข้อมูลเก็บในเครื่องนี้เท่านั้น"))
             }
 
             Section {
                 HStack {
-                    TextField("เพิ่มเอง เช่น ฉันชอบคำตอบสั้นๆ", text: $newText)
+                    TextField(tr("เพิ่มเอง เช่น ฉันชอบคำตอบสั้นๆ"), text: $newText)
                     Button {
                         store.addMemory(newText)
                         newText = ""
@@ -320,7 +320,7 @@ struct MemoryListView: View {
 
             Section {
                 if store.memories.isEmpty {
-                    Text("ยังไม่มีความจำ")
+                    Text(tr("ยังไม่มีความจำ"))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 ForEach(store.memories.reversed()) { item in
@@ -335,50 +335,50 @@ struct MemoryListView: View {
                         Button(role: .destructive) {
                             store.deleteMemory(item.id)
                         } label: {
-                            Label("ลบ", systemImage: "trash")
+                            Label(tr("ลบ"), systemImage: "trash")
                         }
                         Button {
                             editText = item.text
                             editing = item
                         } label: {
-                            Label("แก้ไข", systemImage: "pencil")
+                            Label(tr("แก้ไข"), systemImage: "pencil")
                         }
                         .tint(.orange)
                     }
                 }
             } header: {
-                Text("สิ่งที่ AI จำได้ (\(store.memories.count))")
+                Text(trf("สิ่งที่ AI จำได้ (%@)", store.memories.count))
             } footer: {
                 if !store.memories.isEmpty {
-                    Text("ปัดซ้ายเพื่อแก้ไขหรือลบ")
+                    Text(tr("ปัดซ้ายเพื่อแก้ไขหรือลบ"))
                 }
             }
 
             if !store.memories.isEmpty {
                 Section {
-                    Button("ลบความจำทั้งหมด", role: .destructive) { confirmClear = true }
+                    Button(tr("ลบความจำทั้งหมด"), role: .destructive) { confirmClear = true }
                 }
             }
         }
-        .navigationTitle("ความจำ")
+        .navigationTitle(tr("ความจำ"))
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("ลบความจำทั้งหมด?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("ลบทั้งหมด", role: .destructive) { store.clearMemories() }
-            Button("ยกเลิก", role: .cancel) {}
+        .confirmationDialog(tr("ลบความจำทั้งหมด?"), isPresented: $confirmClear, titleVisibility: .visible) {
+            Button(tr("ลบทั้งหมด"), role: .destructive) { store.clearMemories() }
+            Button(tr("ยกเลิก"), role: .cancel) {}
         }
-        .alert("แก้ไขความจำ", isPresented: Binding(
+        .alert(tr("แก้ไขความจำ"), isPresented: Binding(
             get: { editing != nil },
             set: { if !$0 { editing = nil } }
         )) {
-            TextField("ความจำ", text: $editText)
-            Button("บันทึก") {
+            TextField(tr("ความจำ"), text: $editText)
+            Button(tr("บันทึก")) {
                 if var item = editing {
                     item.text = editText.trimmingCharacters(in: .whitespacesAndNewlines)
                     if item.text.isEmpty { store.deleteMemory(item.id) } else { store.updateMemory(item) }
                 }
                 editing = nil
             }
-            Button("ยกเลิก", role: .cancel) { editing = nil }
+            Button(tr("ยกเลิก"), role: .cancel) { editing = nil }
         }
     }
 }

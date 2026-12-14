@@ -80,7 +80,7 @@ extension ChatMessage {
 
 struct Conversation: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
-    var title: String = "แชตใหม่"
+    var title: String = tr("แชตใหม่")
     var messages: [ChatMessage] = []
     var updatedAt: Date = Date()
     var isStarred: Bool = false
@@ -99,12 +99,12 @@ struct Conversation: Identifiable, Codable, Hashable {
     var markdown: String {
         var out = "# \(title)\n\n"
         for m in messages where !m.isError {
-            out += m.role == .user ? "**คุณ:**\n\n" : "**AI\(m.modelName.isEmpty ? "" : " (\(m.modelName))"):**\n\n"
+            out += m.role == .user ? tr("**คุณ:**\n\n") : "**AI\(m.modelName.isEmpty ? "" : " (\(m.modelName))"):**\n\n"
             for f in m.files { out += "📎 \(f.displayName)\n\n" }
-            if !m.images.isEmpty { out += "🖼️ รูปภาพ \(m.images.count) รูป\n\n" }
+            if !m.images.isEmpty { out += trf("🖼️ รูปภาพ %@ รูป\n\n", m.images.count) }
             out += m.text + "\n\n"
             if !m.sources.isEmpty {
-                out += "แหล่งข้อมูล:\n"
+                out += tr("แหล่งข้อมูล:\n")
                 for s in m.sources { out += "- [\(s.title)](\(s.url))\n" }
                 out += "\n"
             }
@@ -120,7 +120,7 @@ extension Conversation {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init()
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "แชตใหม่"
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? tr("แชตใหม่")
         messages = try c.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
         isStarred = try c.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
@@ -181,11 +181,11 @@ enum ResponseStyle: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .normal: return "ปกติ"
-        case .concise: return "กระชับ"
-        case .detailed: return "อธิบายละเอียด"
-        case .formal: return "ทางการ"
-        case .casual: return "เป็นกันเอง"
+        case .normal: return tr("ปกติ")
+        case .concise: return tr("กระชับ")
+        case .detailed: return tr("อธิบายละเอียด")
+        case .formal: return tr("ทางการ")
+        case .casual: return tr("เป็นกันเอง")
         }
     }
 
@@ -228,23 +228,23 @@ struct ModelOption: Identifiable, Hashable {
 
     static func isProviderLocked(_ p: Provider) -> Bool { p == .anthropic && claudeLocked }
 
-    static let auto = ModelOption(id: "auto", name: "Auto", subtitle: "เลือกโมเดลที่เหมาะกับแต่ละข้อความให้เอง", provider: .gemini)
+    static var auto: ModelOption { ModelOption(id: "auto", name: "Auto", subtitle: tr("เลือกโมเดลที่เหมาะกับแต่ละข้อความให้เอง"), provider: .gemini) }
 
-    static let flashLite = ModelOption(id: "gemini-flash-lite-latest", name: "Gemini Flash-Lite", subtitle: "เร็วมาก ประหยัด อ่านรูปและ PDF ได้", provider: .gemini)
-    static let hydrogen = ModelOption(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", subtitle: "รุ่นใหม่ เก่งขึ้น เหมาะกับงานทั่วไปและโค้ด", provider: .gemini)
-    static let gptOss120 = ModelOption(id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", subtitle: "บน Groq · ฉลาด เก่งโค้ดและคณิต ตอบเร็วมาก", provider: .groq)
-    static let gptOss20 = ModelOption(id: "openai/gpt-oss-20b", name: "GPT-OSS 20B", subtitle: "บน Groq · เร็วที่สุด เหมาะกับคำถามสั้นๆ", provider: .groq)
+    static var flashLite: ModelOption { ModelOption(id: "gemini-flash-lite-latest", name: "Gemini Flash-Lite", subtitle: tr("เร็วมาก ประหยัด อ่านรูปและ PDF ได้"), provider: .gemini) }
+    static var hydrogen: ModelOption { ModelOption(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", subtitle: tr("รุ่นใหม่ เก่งขึ้น เหมาะกับงานทั่วไปและโค้ด"), provider: .gemini) }
+    static var gptOss120: ModelOption { ModelOption(id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", subtitle: tr("บน Groq · ฉลาด เก่งโค้ดและคณิต ตอบเร็วมาก"), provider: .groq) }
+    static var gptOss20: ModelOption { ModelOption(id: "openai/gpt-oss-20b", name: "GPT-OSS 20B", subtitle: tr("บน Groq · เร็วที่สุด เหมาะกับคำถามสั้นๆ"), provider: .groq) }
 
-    static let presets: [ModelOption] = [
+    static var presets: [ModelOption] { [
         auto,
-        ModelOption(id: "claude-opus-5-5", name: "Claude Opus 5.5", subtitle: "ฉลาดที่สุด เหมาะกับงานซับซ้อน", provider: .anthropic),
-        ModelOption(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", subtitle: "สมดุล เร็วและเก่ง", provider: .anthropic),
-        ModelOption(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", subtitle: "เร็วที่สุด ราคาถูก", provider: .anthropic),
+        ModelOption(id: "claude-opus-5-5", name: "Claude Opus 5.5", subtitle: tr("ฉลาดที่สุด เหมาะกับงานซับซ้อน"), provider: .anthropic),
+        ModelOption(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", subtitle: tr("สมดุล เร็วและเก่ง"), provider: .anthropic),
+        ModelOption(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", subtitle: tr("เร็วที่สุด ราคาถูก"), provider: .anthropic),
         flashLite,
         hydrogen,
         gptOss120,
         gptOss20
-    ]
+    ] }
 
     static var defaultModel: ModelOption { auto }
 }
