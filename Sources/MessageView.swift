@@ -10,8 +10,41 @@ struct MessageView: View {
     var onRegenerate: () -> Void
     var onEdit: () -> Void
     var onOpenArtifact: (Artifact) -> Void = { _ in }
+    var onReact: (String?) -> Void = { _ in }
 
     @ObservedObject private var speaker = Speaker.shared
+    @Environment(\.chatTheme) private var chatTheme
+    @State private var heartTrigger = 0
+
+    private func toggleHeart() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if message.reaction == "❤️" {
+            onReact(nil)
+        } else {
+            heartTrigger += 1
+            onReact("❤️")
+        }
+    }
+
+    @ViewBuilder
+    private var reactionMenu: some View {
+        ControlGroup {
+            ForEach(Reactions.all, id: \.self) { emoji in
+                Button(emoji) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onReact(message.reaction == emoji ? nil : emoji)
+                }
+            }
+        }
+        .controlGroupStyle(.compactMenu)
+        if message.reaction != nil {
+            Button {
+                onReact(nil)
+            } label: {
+                Label("เอารีแอคชันออก", systemImage: "xmark.circle")
+            }
+        }
+    }
 
     var body: some View {
         if message.role == .user {
@@ -36,13 +69,24 @@ struct MessageView: View {
                 if !message.text.isEmpty {
                     Text(message.text)
                         .font(.body)
-                        .foregroundStyle(Theme.textPrimary)
+                        .foregroundStyle(chatTheme.userText)
                         .lineSpacing(2)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(Theme.userBubble)
+                        .background(chatTheme.userBubble)
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(HeartPop(trigger: heartTrigger, color: chatTheme.accent))
+                        .overlay(alignment: .bottomLeading) {
+                            if let r = message.reaction {
+                                ReactionBadge(emoji: r)
+                                    .offset(x: -8, y: 12)
+                            }
+                        }
+                        .padding(.bottom, message.reaction == nil ? 0 : 10)
+                        .onTapGesture(count: 2) { toggleHeart() }
                         .contextMenu {
+                            reactionMenu
                             Button {
                                 UIPasteboard.general.string = message.text
                             } label: {
@@ -92,6 +136,19 @@ struct MessageView: View {
                 }
             } else {
                 MessageBodyView(text: message.text, onOpenArtifact: onOpenArtifact)
+                    .overlay(HeartPop(trigger: heartTrigger, color: chatTheme.accent))
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { if !isStreaming { toggleHeart() } })
+                    .contextMenu {
+                        if !isStreaming {
+                            reactionMenu
+                            Button {
+                                UIPasteboard.general.string = message.text
+                            } label: {
+                                Label("คัดลอก", systemImage: "doc.on.doc")
+                            }
+                        }
+                    }
             }
 
 
@@ -110,6 +167,15 @@ struct MessageView: View {
 
     private var actionBar: some View {
         HStack(spacing: 2) {
+            if let r = message.reaction {
+                Button {
+                    onReact(nil)
+                } label: {
+                    ReactionBadge(emoji: r)
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 6)
+            }
             if !message.isError {
                 CopyButton(text: message.text)
                 ShareLink(item: message.text) {
@@ -246,13 +312,14 @@ struct ThinkingView: View {
 /// Three small accent dots that pulse in turn while the model is thinking.
 struct ThinkingDots: View {
     @State private var phase = 0
+    @Environment(\.chatTheme) private var chatTheme
     private let timer = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
 
     var body: some View {
         HStack(spacing: 3) {
             ForEach(0..<3, id: \.self) { i in
                 Circle()
-                    .fill(Theme.accent)
+                    .fill(chatTheme.accent)
                     .frame(width: 5, height: 5)
                     .offset(y: phase == i ? -3 : 0)
                     .opacity(phase == i ? 1 : 0.45)
@@ -267,10 +334,11 @@ struct ThinkingDots: View {
 
 struct TypingIndicator: View {
     @State private var breathe = false
+    @Environment(\.chatTheme) private var chatTheme
 
     var body: some View {
         Circle()
-            .fill(Theme.accent)
+            .fill(chatTheme.accent)
             .frame(width: 10, height: 10)
             .scaleEffect(breathe ? 1 : 0.55)
             .opacity(breathe ? 1 : 0.5)

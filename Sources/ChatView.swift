@@ -17,6 +17,9 @@ struct ChatView: View {
     @State private var openArtifact: ArtifactRef?
     @State private var showArtifactList = false
     @State private var isAtBottom = true
+    @State private var heartBurst = 0
+
+    private var chatTheme: ChatTheme { store.current?.chatTheme ?? .clay }
     @State private var editingMessage: ChatMessage?
     @State private var editText = ""
 
@@ -32,7 +35,9 @@ struct ChatView: View {
 
             ComposerView(text: $input, images: $pendingImages, files: $pendingFiles, onSend: send)
         }
-        .background(Theme.background.ignoresSafeArea())
+        .background(ChatBackground(theme: chatTheme))
+        .overlay(HeartBurst(trigger: heartBurst))
+        .environment(\.chatTheme, chatTheme)
         .overlay(alignment: .top) {
             if let note = store.memoryToast {
                 HStack(spacing: 8) {
@@ -106,6 +111,25 @@ struct ChatView: View {
             VStack(spacing: 1) {
                 if let conv = store.current {
                     Menu {
+                        Menu {
+                            ForEach(ChatTheme.allCases) { theme in
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.easeInOut(duration: 0.4)) {
+                                        store.setTheme(theme, for: conv.id)
+                                    }
+                                } label: {
+                                    if conv.chatTheme == theme {
+                                        Label("\(theme.label) · \(theme.subtitle)", systemImage: "checkmark")
+                                    } else {
+                                        Label("\(theme.label) · \(theme.subtitle)", systemImage: theme.symbol)
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label("ธีมแชต", systemImage: "paintpalette")
+                        }
+                        Divider()
                         if ArtifactParser.containsArtifacts(conv.messages) {
                             Button {
                                 showArtifactList = true
@@ -181,7 +205,6 @@ struct ChatView: View {
             .opacity(store.current == nil ? 0.35 : 1)
         }
         .padding(.horizontal, 6)
-        .background(Theme.background)
     }
 
     // MARK: Messages
@@ -206,6 +229,11 @@ struct ChatView: View {
                             },
                             onOpenArtifact: { artifact in
                                 openArtifact = ArtifactRef(artifactID: artifact.id, content: artifact.content)
+                            },
+                            onReact: { reaction in
+                                withAnimation(Theme.spring) {
+                                    store.setReaction(reaction, message: msg.id, in: conv.id)
+                                }
                             }
                         )
                         .id(msg.id)
@@ -275,6 +303,7 @@ struct ChatView: View {
         let files = pendingFiles
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty else { return }
         haptic()
+        if chatTheme == .love { heartBurst += 1 }
         input = ""
         pendingImages = []
         pendingFiles = []

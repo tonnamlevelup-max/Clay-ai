@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct ComposerView: View {
     @EnvironmentObject private var store: ChatStore
     @EnvironmentObject private var settings: AppSettings
+    @Environment(\.chatTheme) private var chatTheme
 
     @Binding var text: String
     @Binding var images: [ImageAttachment]
@@ -59,7 +60,7 @@ struct ComposerView: View {
 
             TextField("ถามอะไรก็ได้", text: $text, axis: .vertical)
                 .font(.body)
-                .tint(Theme.accent)
+                .tint(chatTheme.accent)
                 .lineLimit(1...8)
                 .focused($focused)
                 .foregroundStyle(Theme.textPrimary)
@@ -128,7 +129,7 @@ struct ComposerView: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(width: 32, height: 32)
-                                .background(Circle().fill(Theme.accent))
+                                .background(Circle().fill(chatTheme.accent))
                         }
                         .buttonStyle(.pressable)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -142,7 +143,7 @@ struct ComposerView: View {
                                 .symbolEffect(.variableColor.iterative, isActive: speech.isRecording)
                                 .contentTransition(.symbolEffect(.replace))
                                 .frame(width: 32, height: 32)
-                                .background(Circle().fill(speech.isRecording ? Theme.accent : Color.clear))
+                                .background(Circle().fill(speech.isRecording ? chatTheme.accent : Color.clear))
                         }
                         .buttonStyle(.pressable)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))

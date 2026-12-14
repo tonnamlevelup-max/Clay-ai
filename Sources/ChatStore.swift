@@ -193,6 +193,20 @@ final class ChatStore: ObservableObject {
         sortedConversations.filter { $0.projectID == projectID }
     }
 
+    func setTheme(_ theme: ChatTheme, for conversationID: UUID) {
+        guard let i = index(of: conversationID) else { return }
+        conversations[i].theme = theme == .clay ? nil : theme.rawValue
+        save()
+    }
+
+    /// Sets or clears (nil) the reaction on a message.
+    func setReaction(_ reaction: String?, message messageID: UUID, in conversationID: UUID) {
+        guard let i = index(of: conversationID),
+              let mi = conversations[i].messages.firstIndex(where: { $0.id == messageID }) else { return }
+        conversations[i].messages[mi].reaction = reaction
+        save()
+    }
+
     func move(_ conversationID: UUID, to projectID: UUID?) {
         guard let i = index(of: conversationID) else { return }
         conversations[i].projectID = projectID

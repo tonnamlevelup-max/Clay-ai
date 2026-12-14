@@ -15,7 +15,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Clay
-        CFBundleShortVersionString: "4.2"
+        CFBundleShortVersionString: "4.3"
         CFBundleVersion: "4"
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -38,7 +38,7 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "4.2"
+        MARKETING_VERSION: "4.3"
         CURRENT_PROJECT_VERSION: "4"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"

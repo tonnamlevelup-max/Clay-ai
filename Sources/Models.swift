@@ -45,9 +45,10 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var isError: Bool = false
     var modelName: String = ""
     var createdAt: Date = Date()
+    var reaction: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt
+        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt, reaction
     }
 }
 
@@ -66,6 +67,7 @@ extension ChatMessage {
         isError = try c.decodeIfPresent(Bool.self, forKey: .isError) ?? false
         modelName = try c.decodeIfPresent(String.self, forKey: .modelName) ?? ""
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        reaction = try c.decodeIfPresent(String.self, forKey: .reaction)
     }
 }
 
@@ -76,9 +78,12 @@ struct Conversation: Identifiable, Codable, Hashable {
     var updatedAt: Date = Date()
     var isStarred: Bool = false
     var projectID: UUID? = nil
+    var theme: String? = nil
+
+    var chatTheme: ChatTheme { ChatTheme(rawValue: theme ?? "") ?? .clay }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, messages, updatedAt, isStarred, projectID
+        case id, title, messages, updatedAt, isStarred, projectID, theme
     }
 
     /// The whole chat as Markdown, for sharing / exporting.
@@ -111,6 +116,7 @@ extension Conversation {
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
         isStarred = try c.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
         projectID = try c.decodeIfPresent(UUID.self, forKey: .projectID)
+        theme = try c.decodeIfPresent(String.self, forKey: .theme)
     }
 }
 
