@@ -95,6 +95,7 @@ final class AppSettings: ObservableObject {
     @Published var mapsApp: String { didSet { defaults.set(mapsApp, forKey: "mapsApp") } }
     @Published var agentShortcuts: [String] { didSet { defaults.set(agentShortcuts, forKey: "agentShortcuts") } }
     @Published var browserEnabled: Bool { didSet { defaults.set(browserEnabled, forKey: "browserEnabled") } }
+    @Published var locationEnabled: Bool { didSet { defaults.set(locationEnabled, forKey: "locationEnabled") } }
 
     init() {
         anthropicKey = Keychain.get("anthropicKey")
@@ -134,6 +135,7 @@ final class AppSettings: ObservableObject {
         mapsApp = defaults.string(forKey: "mapsApp") ?? "google"
         agentShortcuts = defaults.stringArray(forKey: "agentShortcuts") ?? []
         browserEnabled = defaults.object(forKey: "browserEnabled") as? Bool ?? true
+        locationEnabled = defaults.object(forKey: "locationEnabled") as? Bool ?? true
         inlineVisualsEnabled = defaults.object(forKey: "inlineVisualsEnabled") as? Bool ?? true
         skillsAuto = defaults.object(forKey: "skillsAuto") as? Bool ?? true
         language = L10n.language
@@ -146,7 +148,7 @@ final class AppSettings: ObservableObject {
     }
 
     /// System prompt + personal info + style + today's date, for the model that will answer.
-    func composedSystemPrompt(for model: ModelOption) -> String {
+    func composedSystemPrompt(for model: ModelOption, needs: PromptNeeds = .all) -> String {
         var parts: [String] = []
         parts.append("""
         You are Clay, the AI assistant inside the Clay app. Clay was created by Claycover'Teams.
@@ -171,10 +173,22 @@ final class AppSettings: ObservableObject {
         if !about.isEmpty { parts.append("What the user wants you to know about them and how to respond:\n\(about)") }
 
         if !style.instruction.isEmpty { parts.append("Response style: \(style.instruction)") }
-        if artifactsEnabled { parts.append(ArtifactParser.systemInstructions) }
-        if inlineVisualsEnabled { parts.append(ArtifactParser.visualInstructions) }
-        if fileCreationEnabled { parts.append(ArtifactParser.fileInstructions) }
-        if agentEnabled { parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp, browser: browserEnabled)) }
+        // Only the instructions this message is likely to need: a shorter prompt answers faster and uses less quota.
+        if artifactsEnabled && needs.artifacts { parts.append(ArtifactParser.systemInstructions) }
+        if inlineVisualsEnabled && needs.visuals { parts.append(ArtifactParser.visualInstructions) }
+        if fileCreationEnabled && needs.files { parts.append(ArtifactParser.fileInstructions) }
+        if agentEnabled && needs.agent {
+            parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp, browser: browserEnabled))
+        }
+        let skipped = [
+            artifactsEnabled && !needs.artifacts ? "build apps, web pages, documents and code as artifacts" : nil,
+            inlineVisualsEnabled && !needs.visuals ? "draw charts and diagrams" : nil,
+            fileCreationEnabled && !needs.files ? "create downloadable files" : nil,
+            agentEnabled && !needs.agent ? "act on the iPhone (calendar, reminders, alarms, maps, opening apps, calls, messages, Shortcuts, a web browser, searching past chats)" : nil,
+        ].compactMap { $0 }
+        if !skipped.isEmpty {
+            parts.append("Clay can also " + skipped.joined(separator: ", ") + ". If the user asks for one of these, tell them briefly you can do it and ask them to confirm in one short line (e.g. \"Want me to do that?\"); the detailed instructions arrive with their next message.")
+        }
         return parts.joined(separator: "\n\n")
     }
 
@@ -274,5 +288,99 @@ final class AppSettings: ObservableObject {
             "วิเคราะห์", "เปรียบเทียบ", "step by step", "ทีละขั้น", "อธิบายละเอียด"
         ]
         return keywords.contains { t.contains($0) }
+    }
+}
+
+// MARK: - Which instructions a message needs
+
+/// Decides which long instruction blocks go into the system prompt for this turn.
+struct PromptNeeds {
+    var artifacts = true
+    var visuals = true
+    var files = true
+    var agent = true
+
+    static let all = PromptNeeds()
+
+    private static let artifactWords = [
+        "artifact", "app", "แอป", "เว็บไซต์", "website", "web page", "หน้าเว็บ", "landing", "html", "react", "css", "javascript",
+        "เกม", "game", "โค้ด", "code", "โปรแกรม", "program", "script", "สคริปต์", "เขียนให้", "สร้าง", "build", "create", "make",
+        "ออกแบบ", "design", "ui", "เอกสาร", "document", "รายงาน", "report", "บทความ", "article", "จดหมาย", "letter", "แก้", "edit", "update",
+        "เครื่องคิดเลข", "calculator", "todo", "dashboard", "แดชบอร์ด", "svg", "mermaid", "lua", "python",
+    ]
+    private static let visualWords = [
+        "กราฟ", "graph", "chart", "แผนภูมิ", "แผนภาพ", "diagram", "flowchart", "ผังงาน", "mind map", "มายด์แมพ", "ไทม์ไลน์", "timeline",
+        "เปรียบเทียบ", "compare", "สถิติ", "statistic", "แนวโน้ม", "trend", "สัดส่วน", "เปอร์เซ็นต์", "percent", "%", "visual", "ภาพประกอบ",
+        "วาด", "draw", "อธิบาย", "explain", "how does", "ทำงานยังไง", "โครงสร้าง", "structure", "ข้อมูล", "data",
+    ]
+    private static let fileWords = [
+        "ไฟล์", "file", "csv", "excel", "xlsx", "pdf", "json", "markdown", ".md", "txt", "docx", "word", "ดาวน์โหลด", "download",
+        "export", "ส่งออก", "บันทึกเป็น", "save as", "ตาราง", "table", "spreadsheet",
+    ]
+    private static let agentWords = [
+        // calendar, reminders, alarms
+        "นัด", "ปฏิทิน", "ตารางงาน", "ประชุม", "เตือน", "ปลุก", "ตั้งเวลา", "จับเวลา", "นาฬิกา", "พรุ่งนี้", "มะรืน", "วันนี้มีอะไร", "ว่างไหม", "ว่างมั้ย",
+        "calendar", "event", "meeting", "schedule", "remind", "reminder", "alarm", "timer", "wake me", "tomorrow", "am i free",
+        // maps, apps, calls, messages
+        "นำทาง", "ทางไป", "ไปยัง", "เส้นทาง", "แผนที่", "แถวนี้", "ใกล้", "ที่นี่", "ตอนนี้อยู่", "อากาศ", "ฝน",
+        "navigate", "directions", "route", "map", "near me", "nearby", "around here", "weather",
+        "เปิด", "open", "launch", "youtube", "spotify", "เพลง", "music", "play",
+        "โทร", "call", "ส่ง", "send", "ไลน์", "line", "sms", "ข้อความหา", "message", "text ", "อีเมล", "email", "mail", "whatsapp",
+        "คำสั่งลัด", "shortcut", "ปิดเครื่อง", "wifi", "wi-fi", "บลูทูธ", "bluetooth", "ความสว่าง", "brightness",
+        // web & past chats
+        "เว็บ", "เบราว์เซอร์", "browser", "web", "site", "http", ".com", ".co.th", "ราคา", "price", "รอบหนัง", "showtime", "shopee", "lazada",
+        "แชทเก่า", "แชตเก่า", "เคยคุย", "เคยถาม", "เคยบอก", "ครั้งก่อน", "past chat", "we talked", "last time", "earlier chat",
+        "เบอร์", "รายชื่อ", "contact", "phone",
+    ]
+
+    private static let locationWords = [
+        "แถวนี้", "ใกล้", "ที่นี่", "ตรงนี้", "อยู่ที่ไหน", "ตอนนี้อยู่", "อากาศ", "ฝน", "ร้อนไหม", "หนาวไหม", "นำทาง", "ทางไป", "ไปยัง",
+        "ร้าน", "ปั๊ม", "โรงพยาบาล", "ไกลไหม", "กี่กิโล",
+        "near", "nearby", "around here", "close to me", "where am i", "weather", "rain", "directions", "how far", "local",
+    ]
+
+    /// True when the reply would be better with the user's location.
+    static func wantsLocation(_ messages: [ChatMessage]) -> Bool {
+        guard let last = messages.last(where: { $0.role == .user && !$0.isHidden }) else { return false }
+        let text = last.text.lowercased()
+        return locationWords.contains { text.contains($0) }
+    }
+
+    /// Looks at the latest user message (and, for short follow-ups like "ok, do it", what came before).
+    static func detect(_ messages: [ChatMessage]) -> PromptNeeds {
+        guard let lastUser = messages.last(where: { $0.role == .user }) else { return .all }
+        // A follow-up carrying lookup results: the agent is mid-task.
+        if lastUser.isHidden {
+            var n = PromptNeeds(artifacts: false, visuals: false, files: false, agent: true)
+            n.inherit(from: messages)
+            return n
+        }
+        let text = lastUser.text.lowercased()
+        func has(_ words: [String]) -> Bool { words.contains { text.contains($0) } }
+
+        var n = PromptNeeds(artifacts: has(artifactWords), visuals: has(visualWords), files: has(fileWords), agent: has(agentWords))
+        if !lastUser.files.isEmpty { n.files = n.files || has(["แก้", "edit", "สรุป", "summar", "แปลง", "convert"]) ; n.visuals = true }
+        n.inherit(from: messages)
+        // Short replies ("ok", "ทำเลย", "yes"): keep everything that was in play.
+        if text.count < 25 {
+            n.inherit(from: messages, deep: true)
+        }
+        return n
+    }
+
+    /// Keep instructions the conversation has been using, so edits and follow-ups still work.
+    private mutating func inherit(from messages: [ChatMessage], deep: Bool = false) {
+        let recent = messages.filter { $0.role == .assistant }.suffix(deep ? 4 : 2)
+        for m in recent {
+            let t = m.text
+            if t.contains("<artifact") { artifacts = true }
+            if t.contains("<visual") { visuals = true }
+            if t.contains("<file") { files = true }
+            if t.contains("<action") { agent = true }
+        }
+        if deep, let last = recent.last, last.text.count < 600, last.text.contains("?") {
+            // The previous answer asked the user something short (e.g. "Want me to do that?"): give the next turn everything.
+            artifacts = true; visuals = true; files = true; agent = true
+        }
     }
 }

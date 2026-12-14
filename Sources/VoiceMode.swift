@@ -383,6 +383,7 @@ struct LiveVoiceView: View {
         case .idle, .connecting: return tr("กำลังเชื่อมต่อ…")
         case .ready:
             if live.isMuted { return tr("ปิดไมค์อยู่") }
+            if let activity = live.toolActivity { return trf("กำลังทำ: %@", AgentKind(rawValue: activity)?.title ?? activity) }
             if live.isModelSpeaking { return live.canBargeIn ? tr("พูดแทรกได้เลย") : tr("แตะวงกลมเพื่อขัดจังหวะ") }
             return tr("พูดได้เลย ฉันกำลังฟัง")
         case .failed: return tr("เชื่อมต่อไม่สำเร็จ")
@@ -474,6 +475,10 @@ struct LiveVoiceView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             live.disconnect()
             camera.stop()
+        }
+        .sheet(item: $store.composeRequest) { request in
+            MessageComposeView(request: request)
+                .ignoresSafeArea()
         }
         .onReceive(frameTimer) { _ in
             guard camera.isOn, live.state == .ready,
@@ -662,8 +667,44 @@ struct LiveVoiceView: View {
         live.onTurn = { user, model in
             store.appendVoiceTurn(user: user, assistant: model, modelName: "Gemini Live")
         }
-        let system = settings.liveSystemPrompt(extras: store.voiceExtras(settings: settings))
-        live.connect(apiKey: settings.geminiKey, system: system, voice: settings.liveVoiceName)
+        let tools = settings.agentEnabled
+        live.onToolCall = { _, args in
+            await runLiveAction(args)
+        }
+        Task { @MainActor in
+            var extras = store.voiceExtras(settings: settings)
+            if tools && settings.locationEnabled, let place = await LocationProvider.shared.context(allowPrompt: false) {
+                extras += "\n\n" + place
+            }
+            if tools { extras += "\n\n" + Self.toolInstructions }
+            let system = settings.liveSystemPrompt(extras: extras)
+            live.connect(apiKey: settings.geminiKey, system: system, voice: settings.liveVoiceName, tools: tools)
+        }
+    }
+
+    private static let toolInstructions = """
+    You can act on the user's iPhone with the clay_action function: read or add calendar events (calendar.read from/to, calendar.create title/start/end/location), reminders (reminder.read, reminder.create title/due), find a contact (contacts.find name), set an alarm (alarm time="HH:mm" label) or a timer (timer minutes/seconds label), maps (maps destination/origin/mode, or query for places nearby), open an app (open app/query), call (call to), draft a message (message app=sms|line|email to text), run a Shortcut (shortcut name text), or search past chats (chats.search query). Use the current date and time above for relative dates. Say briefly what you're doing, then call the function, then tell the user the result in one short sentence. Opening another app (maps, calls, messages) leaves Clay and may end this call, so mention that before doing it. You can also use Google Search for current information.
+    """
+
+    /// Runs one phone action Gemini Live asked for and returns the result for it to speak.
+    private func runLiveAction(_ args: [String: Any]) async -> [String: Any] {
+        var attrs: [String: String] = [:]
+        for (k, v) in args {
+            if let s = v as? String { attrs[k] = s } else { attrs[k] = "\(v)" }
+        }
+        let type = attrs["type"] ?? ""
+        let action = AgentAction(index: 0, type: type, attrs: attrs, body: attrs["text"] ?? "", isComplete: true)
+        guard action.kind != .unknown, action.kind != .browser else {
+            return ["status": "failed", "detail": "This action isn't available in a voice call."]
+        }
+        let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: true)
+        var response: [String: Any] = [
+            "status": outcome.result.status == .done ? "done" : (outcome.result.status == .ready ? "waiting" : "failed"),
+            "detail": outcome.result.detail,
+        ]
+        if let report = outcome.report { response["data"] = report }
+        if let compose = outcome.compose { store.composeRequest = compose }
+        return response
     }
 
     private func close() {

@@ -45,10 +45,11 @@ enum AgentKind: String, CaseIterable {
     case message
     case shortcut
     case browser
+    case chatsSearch = "chats.search"
     case unknown
 
     /// Looks something up; the result goes back to the AI, which then answers.
-    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind || self == .browser }
+    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind || self == .browser || self == .chatsSearch }
     /// Leaves Clay for another app (or a send sheet).
     var opensApp: Bool { [.maps, .open, .call, .message, .shortcut].contains(self) }
     var canUndo: Bool { [.calendarCreate, .reminderCreate, .alarm, .timer].contains(self) }
@@ -66,6 +67,7 @@ enum AgentKind: String, CaseIterable {
         case .message: return "bubble.left.and.text.bubble.right"
         case .shortcut: return "square.stack.3d.up"
         case .browser: return "globe"
+        case .chatsSearch: return "text.magnifyingglass"
         case .unknown: return "questionmark.circle"
         }
     }
@@ -85,6 +87,7 @@ enum AgentKind: String, CaseIterable {
         case .message: return tr("ส่งข้อความ")
         case .shortcut: return tr("คำสั่งลัด")
         case .browser: return tr("ใช้เบราว์เซอร์")
+        case .chatsSearch: return tr("ค้นแชตเก่า")
         case .unknown: return tr("คำสั่ง")
         }
     }
@@ -143,6 +146,7 @@ enum AgentPrompt {
         - calendar.read from="YYYY-MM-DD" to="YYYY-MM-DD" — events in that range (inclusive).
         - reminder.read — the user's open reminders.
         - contacts.find name="…" — phone numbers and e-mails of matching contacts.
+        - chats.search query="…" — searches the user's past Clay chats (titles and messages) and returns matching excerpts. Use it when the user refers to something from an earlier chat ("what did we decide about…", "ที่เคยคุยเรื่อง…"). Use short keywords in the language the chat was likely in.
 
         \(browser ? browserLine : "")
         Do things:
@@ -276,6 +280,8 @@ final class AgentExecutor {
 
     private let events = EKEventStore()
     private let contacts = CNContactStore()
+    /// Set by the chat screen: searches past chats and returns (report for the AI, number of chats found).
+    var chatSearcher: ((String) -> (report: String, count: Int))?
 
     private init() {}
 
@@ -284,6 +290,11 @@ final class AgentExecutor {
     func run(_ action: AgentAction, settings: AppSettings, allowOpen: Bool, key: String = "") async -> Outcome {
         switch action.kind {
         case .browser: return await browser(action, settings: settings, key: key)
+        case .chatsSearch:
+            guard let query = action.attr("query") ?? action.trimmedBody else { return failed(tr("ไม่มีคำค้นหา")) }
+            guard let search = chatSearcher else { return failed(tr("ค้นแชตไม่ได้ตอนนี้")) }
+            let found = search(query)
+            return Outcome(result: AgentResult(status: .done, detail: trf("พบ %@ แชต", found.count)), report: found.report)
         case .calendarRead: return await calendarRead(action)
         case .calendarCreate: return await calendarCreate(action)
         case .reminderRead: return await reminderRead()
@@ -1075,6 +1086,9 @@ struct AgentSettingsView: View {
                     Toggle(isOn: $settings.browserEnabled) {
                         SettingLabel(title: tr("เบราว์เซอร์"), detail: tr("ให้ AI ใช้เว็บไซต์แทนคุณ: ค้นหา กด อ่าน และกรอกฟอร์ม (ใช้โควตามากกว่าปกติ)"), icon: "globe")
                     }
+                    Toggle(isOn: $settings.locationEnabled) {
+                        SettingLabel(title: tr("ใช้ตำแหน่งของคุณ"), detail: tr("ตอบคำถาม \"แถวนี้\" อากาศ และเส้นทางได้ตรงที่ที่คุณอยู่ ขอตำแหน่งเฉพาะตอนที่คำถามต้องใช้"), icon: "location")
+                    }
                     Picker(selection: $settings.mapsApp) {
                         Text("Google Maps").tag("google")
                         Text("Apple Maps").tag("apple")
@@ -1127,10 +1141,21 @@ struct AgentSettingsView: View {
                 }
 
                 Section {
+                    Text(tr("1. เปิดแอปคำสั่งลัด → สร้างคำสั่งลัดใหม่\n2. แตะ ⓘ แล้วเปิด \"แสดงในแผ่นงานแชร์\"\n3. เพิ่มการทำงาน \"Ask Clay\" แล้วใส่ \"อินพุตคำสั่งลัด\" ในช่อง Question (พิมพ์นำหน้าได้ เช่น สรุปให้หน่อย:)\n4. ในแอปไหนก็ได้ กดแชร์ → เลือกคำสั่งลัดนี้ แล้ว Clay จะเปิดพร้อมเนื้อหานั้น"))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                } header: {
+                    Text(tr("แชร์จากแอปอื่นมาที่ Clay"))
+                } footer: {
+                    Text(tr("หรือคัดลอกลิงก์/ข้อความ แล้วกลับมาที่ Clay จะมีปุ่มวางให้เหนือช่องพิมพ์"))
+                }
+
+                Section {
                     permissionRow(tr("ปฏิทิน"), icon: "calendar", key: "calendar")
                     permissionRow(tr("เตือนความจำ"), icon: "checklist", key: "reminders")
                     permissionRow(tr("รายชื่อ"), icon: "person.crop.circle", key: "contacts")
                     permissionRow(tr("การแจ้งเตือน"), icon: "bell", key: "notifications")
+                    permissionRow(tr("ตำแหน่ง"), icon: "location", key: "location")
                 } header: {
                     Text(tr("สิทธิ์การเข้าถึง"))
                 } footer: {
@@ -1175,6 +1200,7 @@ struct AgentSettingsView: View {
         default:
             statuses["contacts"] = CNContactStore.authorizationStatus(for: .contacts).rawValue == 4 ? tr("บางรายชื่อ") : tr("ไม่อนุญาต")
         }
+        statuses["location"] = LocationProvider.shared.statusText
         let n = await UNUserNotificationCenter.current().notificationSettings()
         switch n.authorizationStatus {
         case .authorized, .provisional, .ephemeral: statuses["notifications"] = tr("อนุญาตแล้ว")

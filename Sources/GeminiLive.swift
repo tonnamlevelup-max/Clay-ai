@@ -67,6 +67,11 @@ final class GeminiLiveSession: NSObject, ObservableObject {
 
     private var apiKey = ""
     private var systemText = ""
+    /// Offer Google Search and Clay's phone actions to Gemini (retried without them if the model refuses).
+    private var wantsTools = false
+    private var toolsThisAttempt = false
+    /// Runs one phone action Gemini asked for and returns what to tell it.
+    var onToolCall: ((String, [String: Any]) async -> [String: Any])?
     private var voice = "Kore"
     private var setupDone = false
     private var closedByUser = false
@@ -80,10 +85,12 @@ final class GeminiLiveSession: NSObject, ObservableObject {
 
     // MARK: Public
 
-    func connect(apiKey: String, system: String, voice: String) {
+    func connect(apiKey: String, system: String, voice: String, tools: Bool = false) {
         self.apiKey = apiKey
         self.systemText = system
         self.voice = voice
+        wantsTools = tools
+        toolsThisAttempt = tools
         modelIndex = 0
         closedByUser = false
         debug = Debug()
@@ -122,8 +129,7 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         socket = task
         task.resume()
 
-        let setup: [String: Any] = [
-            "setup": [
+        var setupBody: [String: Any] = [
                 "model": "models/\(modelName)",
                 "generationConfig": [
                     "responseModalities": ["AUDIO"],
@@ -134,9 +140,13 @@ final class GeminiLiveSession: NSObject, ObservableObject {
                 "systemInstruction": ["parts": [["text": systemText]]],
                 "inputAudioTranscription": [String: Any](),
                 "outputAudioTranscription": [String: Any](),
-            ] as [String: Any],
         ]
-        sendJSON(setup)
+        if toolsThisAttempt {
+            let search: [String: Any] = ["googleSearch": [String: Any]()]
+            let functions: [String: Any] = ["functionDeclarations": [Self.actionFunction]]
+            setupBody["tools"] = [search, functions]
+        }
+        sendJSON(["setup": setupBody])
         receive(on: task)
     }
 
@@ -174,9 +184,16 @@ final class GeminiLiveSession: NSObject, ObservableObject {
     }
 
     private func socketClosed(reason: String) {
-        // The setup was refused (often: this model isn't available on the key) → try the next model.
+        // The setup was refused: first try the same model without tools, then the next model.
+        if !setupDone && toolsThisAttempt {
+            toolsThisAttempt = false
+            socket?.cancel()
+            openSocket()
+            return
+        }
         if !setupDone && modelIndex + 1 < Self.models.count {
             modelIndex += 1
+            toolsThisAttempt = wantsTools
             socket?.cancel()
             openSocket()
             return
@@ -195,6 +212,11 @@ final class GeminiLiveSession: NSObject, ObservableObject {
             setupDone = true
             state = .ready
             requestMicThenStart()
+            return
+        }
+        if let toolCall = json["toolCall"] as? [String: Any],
+           let calls = toolCall["functionCalls"] as? [[String: Any]] {
+            handleToolCalls(calls)
             return
         }
         guard let content = json["serverContent"] as? [String: Any] else { return }
@@ -233,6 +255,52 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         if (content["turnComplete"] as? Bool) == true {
             commitTurn()
         }
+    }
+
+    // MARK: Tools
+
+    @Published var toolActivity: String?
+
+    private func handleToolCalls(_ calls: [[String: Any]]) {
+        Task { @MainActor in
+            var responses: [[String: Any]] = []
+            for call in calls {
+                let id = call["id"] as? String ?? ""
+                let name = call["name"] as? String ?? ""
+                let args = call["args"] as? [String: Any] ?? [:]
+                self.toolActivity = (args["type"] as? String) ?? name
+                let response = await self.onToolCall?(name, args) ?? ["error": "Not available"]
+                responses.append(["id": id, "name": name, "response": response])
+            }
+            self.toolActivity = nil
+            self.sendJSON(["toolResponse": ["functionResponses": responses]])
+        }
+    }
+
+    static let actionTypes = ["calendar.read", "calendar.create", "reminder.read", "reminder.create", "contacts.find",
+                              "alarm", "timer", "maps", "open", "call", "message", "shortcut", "chats.search"]
+
+    /// One function covering all of Clay's phone actions (same names and fields as the chat agent).
+    static var actionFunction: [String: Any] {
+        let fields = ["title", "start", "end", "location", "alert", "due", "time", "label", "minutes", "seconds",
+                      "destination", "origin", "mode", "navigate", "query", "app", "url", "to", "subject", "name",
+                      "from", "text"]
+        var properties: [String: Any] = [
+            "type": ["type": "STRING", "enum": actionTypes, "description": "Which action to run."] as [String: Any],
+        ]
+        for f in fields {
+            properties[f] = ["type": "STRING"]
+        }
+        properties["text"] = ["type": "STRING", "description": "Notes, message text, or a shortcut's input."]
+        return [
+            "name": "clay_action",
+            "description": "Do something on the user's iPhone: read or add calendar events and reminders, find a contact, set an alarm or timer, open maps or directions, open an app, call, draft a message, run a Shortcut, or search the user's past Clay chats. Dates are local time as YYYY-MM-DDTHH:mm.",
+            "parameters": [
+                "type": "OBJECT",
+                "properties": properties,
+                "required": ["type"],
+            ] as [String: Any],
+        ]
     }
 
     private func commitTurn() {

@@ -68,6 +68,8 @@ struct ChatView: View {
                 }
             }
 
+            ClipboardChip(input: $input)
+
             ComposerView(text: $input, images: $pendingImages, files: $pendingFiles, skill: $activeSkill, onSend: send,
                          onVoiceMode: { showVoiceMode = true })
         }
@@ -92,6 +94,10 @@ struct ChatView: View {
         .onChange(of: actions.pending) { consumeAction() }
         .onAppear {
             store.fallbackSettings = settings
+            let chatStore = store
+            AgentExecutor.shared.chatSearcher = { [weak chatStore] query in
+                chatStore?.searchChats(query) ?? (report: "Not available", count: 0)
+            }
             consumeAction()
         }
         .sheet(item: $store.composeRequest) { request in

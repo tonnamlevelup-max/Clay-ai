@@ -507,3 +507,79 @@ struct ModelPickerView: View {
         .opacity(locked ? 0.6 : 1)
     }
 }
+
+// MARK: - Copied link / text
+
+/// When you copy something in another app and come back, offers to bring it into the chat.
+/// Uses PasteButton, so iOS doesn't show the "Allow paste" prompt.
+struct ClipboardChip: View {
+    @Binding var input: String
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("clipboardSeenCount") private var seenCount = -1
+    @State private var visible = false
+    @State private var isLink = false
+
+    var body: some View {
+        Group {
+            if visible {
+                HStack(spacing: 10) {
+                    Image(systemName: isLink ? "link" : "doc.on.clipboard")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                    Text(isLink ? tr("มีลิงก์ที่คัดลอกไว้") : tr("มีข้อความที่คัดลอกไว้"))
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer(minLength: 4)
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let text = strings.first?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+                        DispatchQueue.main.async {
+                            let looksLikeLink = text.hasPrefix("http") && !text.contains(" ")
+                            let prefix = looksLikeLink ? tr("สรุปลิงก์นี้ให้หน่อย: ") : ""
+                            input = input.isEmpty ? prefix + text : input + "\n" + text
+                            dismiss()
+                        }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .labelStyle(.titleOnly)
+                    .tint(Theme.accent)
+                    .controlSize(.small)
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 8)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Theme.composer))
+                .overlay(Capsule().stroke(Theme.composerBorder, lineWidth: 0.5))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.spring, value: visible)
+        .onAppear(perform: check)
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { check() }
+        }
+    }
+
+    private func check() {
+        let board = UIPasteboard.general
+        // hasURLs / hasStrings don't read the contents, so no paste prompt.
+        guard board.changeCount != seenCount, board.hasURLs || board.hasStrings else { return }
+        isLink = board.hasURLs
+        visible = true
+    }
+
+    private func dismiss() {
+        seenCount = UIPasteboard.general.changeCount
+        visible = false
+    }
+}

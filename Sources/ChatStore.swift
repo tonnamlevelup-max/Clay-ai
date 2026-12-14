@@ -517,6 +517,54 @@ final class ChatStore: ObservableObject {
     /// Set by the app so cards on old messages can still run actions.
     weak var fallbackSettings: AppSettings?
 
+    // MARK: - Search past chats
+
+    /// Keyword search over saved chats (not the current one), with short excerpts around each hit.
+    func searchChats(_ query: String) -> (report: String, count: Int) {
+        let q = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return ("(empty query)", 0) }
+        var terms = q.split(whereSeparator: { $0.isWhitespace }).map(String.init).filter { $0.count >= 2 }
+        if !terms.contains(q) { terms.insert(q, at: 0) }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "d MMM yyyy"
+
+        struct Hit { let conv: Conversation; let score: Int; let excerpts: [String] }
+        var hits: [Hit] = []
+        for conv in conversations where conv.id != currentID && !conv.isIncognito {
+            var score = 0
+            let title = conv.title.lowercased()
+            for t in terms where title.contains(t) { score += t == q ? 6 : 3 }
+            var excerpts: [String] = []
+            for m in conv.messages where !m.isHidden && !m.isError {
+                let text = ArtifactParser.stripArtifacts(m.text)
+                let lower = text.lowercased()
+                guard let term = terms.first(where: { lower.contains($0) }) else { continue }
+                score += term == q ? 3 : 1
+                if excerpts.count < 3, let range = lower.range(of: term) {
+                    let offset = lower.distance(from: lower.startIndex, to: range.lowerBound)
+                    let chars = Array(text)
+                    let from = min(chars.count, max(0, offset - 160))
+                    let to = min(chars.count, offset + term.count + 220)
+                    guard from < to else { continue }
+                    let snippet = String(chars[from..<to]).replacingOccurrences(of: "\n", with: " ")
+                    excerpts.append((m.role == .user ? "User: " : "Clay: ") + (from > 0 ? "…" : "") + snippet + (to < chars.count ? "…" : ""))
+                }
+            }
+            if score > 0 { hits.append(Hit(conv: conv, score: score, excerpts: excerpts)) }
+        }
+        let top = hits.sorted { $0.score == $1.score ? $0.conv.updatedAt > $1.conv.updatedAt : $0.score > $1.score }.prefix(5)
+        guard !top.isEmpty else { return ("No past chats match \"\(query)\".", 0) }
+        var lines = ["Past chats matching \"\(query)\":"]
+        for h in top {
+            lines.append("\n• \"\(h.conv.title)\" (\(formatter.string(from: h.conv.updatedAt)))")
+            lines.append(contentsOf: h.excerpts.map { "  " + $0 })
+        }
+        return (lines.joined(separator: "\n"), top.count)
+    }
+
     // MARK: - Live voice
 
     /// Memory, project and the recent chat, so a voice call picks up where the chat left off.
@@ -661,6 +709,8 @@ final class ChatStore: ObservableObject {
         let route = settings.route(for: history)
         let model = route.primary
         let isAuto = settings.currentModel.isAuto
+        let needs = PromptNeeds.detect(history)
+        let wantsLocation = settings.locationEnabled && settings.agentEnabled && PromptNeeds.wantsLocation(history)
 
         // Memory and project context, added after the base prompt for whichever model answers.
         var extras = ""
@@ -695,7 +745,7 @@ final class ChatStore: ObservableObject {
                 model: m.id,
                 provider: m.provider,
                 apiKey: settings.apiKey(for: m.provider),
-                system: settings.composedSystemPrompt(for: m) + extras,
+                system: settings.composedSystemPrompt(for: m, needs: needs) + extras,
                 messages: history,
                 maxTokens: settings.maxTokens,
                 showThinking: settings.showThinking,
@@ -719,6 +769,12 @@ final class ChatStore: ObservableObject {
             var request = firstRequest
             var nextRequest = fallbackRequest
             var failure: Error?
+
+            // "Near me", weather, directions: add where the user is (asks for permission the first time).
+            if wantsLocation, let place = await LocationProvider.shared.context() {
+                request.system += "\n\n" + place
+                nextRequest?.system += "\n\n" + place
+            }
 
             while true {
                 failure = nil

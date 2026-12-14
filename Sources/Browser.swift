@@ -142,7 +142,7 @@ final class BrowserAgent: NSObject, ObservableObject {
         }
 
         var history: [String] = []
-        var lastAction = ""
+        var lastSignature = ""
         var repeats = 0
 
         for stepNumber in 1...Self.maxSteps {
@@ -159,113 +159,141 @@ final class BrowserAgent: NSObject, ObservableObject {
             }
 
             status = tr("กำลังคิด…")
-            guard let command = await nextCommand(task: task, history: history, page: page, settings: settings) else {
+            guard let commands = await nextCommands(task: task, history: history, page: page, settings: settings),
+                  let first = commands.first else {
                 return RunResult(ok: false, summary: tr("AI ตอบกลับไม่ได้ ลองใหม่อีกครั้ง"), steps: steps)
             }
             if cancelled { return stopped() }
 
-            let signature = "\(command.action)|\(command.id ?? -1)|\(command.text ?? "")|\(command.url ?? "")"
-            repeats = signature == lastAction ? repeats + 1 : 0
-            lastAction = signature
+            let signature = commands.map { "\($0.action)|\($0.id ?? -1)|\($0.text ?? "")|\($0.url ?? "")" }.joined(separator: ";")
+            repeats = signature == lastSignature ? repeats + 1 : 0
+            lastSignature = signature
             if repeats >= 2 {
-                return RunResult(ok: false, summary: "Stuck repeating the same step on \(page.url). Last thought: \(command.thought)", steps: steps)
+                return RunResult(ok: false, summary: "Stuck repeating the same step on \(page.url). Last thought: \(first.thought)", steps: steps)
             }
 
-            switch command.action {
-            case "done":
-                addStep("checkmark.circle", tr("เสร็จแล้ว"))
-                return RunResult(ok: true, summary: command.result ?? command.thought, steps: steps)
-
-            case "fail":
-                addStep("xmark.circle", command.result ?? tr("ทำไม่สำเร็จ"))
-                return RunResult(ok: false, summary: command.result ?? command.thought, steps: steps)
-
-            case "ask_user":
-                let reason = command.reason ?? command.thought
-                addStep("hand.raised", trf("ขอให้คุณช่วย: %@", reason))
-                let ok = await askUser(.help(reason))
-                if !ok || cancelled { return stopped() }
-                history.append("\(stepNumber). Asked the user: \(reason) → the user says it's done.")
-
-            case "navigate":
-                guard let raw = command.url, let url = URL(string: raw),
-                      ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
-                    history.append("\(stepNumber). navigate failed: invalid URL")
-                    continue
+            // Several actions on the same page in one go (e.g. type + press Enter), until the page changes.
+            for command in commands.prefix(4) {
+                if cancelled { return stopped() }
+                switch await perform(command, page: page, step: stepNumber, history: &history) {
+                case .finished(let result): return result
+                case .pageChanged: break
+                case .next: continue
                 }
-                addStep("globe", trf("เปิด %@", url.host ?? raw))
-                status = trf("กำลังเปิด %@…", url.host ?? raw)
-                webView.load(URLRequest(url: url))
-                await waitForPage()
-                history.append("\(stepNumber). Opened \(raw)")
-
-            case "click":
-                guard let id = command.id, let element = page.element(id) else {
-                    history.append("\(stepNumber). click failed: element \(command.id ?? -1) doesn't exist")
-                    continue
-                }
-                let label = element.label.isEmpty ? "#\(id)" : element.label
-                if command.confirm == true || Self.looksIrreversible(label) {
-                    let ok = await askUser(.confirm(trf("AI จะกด \"%@\"", label)))
-                    if cancelled { return stopped() }
-                    if !ok {
-                        addStep("hand.raised", trf("คุณไม่อนุญาตให้กด \"%@\"", label))
-                        history.append("\(stepNumber). The user did NOT allow clicking \"\(label)\". Don't click it; finish with done/fail and explain.")
-                        continue
-                    }
-                }
-                addStep("cursorarrow.click", trf("กด \"%@\"", Self.short(label)))
-                status = trf("กำลังกด \"%@\"…", Self.short(label))
-                let clicked = await click(id)
-                await waitForPage()
-                history.append("\(stepNumber). Clicked [\(id)] \"\(label)\"" + (clicked ? "" : " (element not found)"))
-
-            case "type":
-                guard let id = command.id, let element = page.element(id) else {
-                    history.append("\(stepNumber). type failed: element \(command.id ?? -1) doesn't exist")
-                    continue
-                }
-                if element.isSecret {
-                    let ok = await askUser(.help(tr("กรอกรหัสผ่านหรือรหัสยืนยันด้วยตัวเอง แล้วกด \"เสร็จแล้ว ทำต่อ\"")))
-                    if !ok || cancelled { return stopped() }
-                    history.append("\(stepNumber). The user filled in a secret field themselves.")
-                    continue
-                }
-                let text = command.text ?? ""
-                addStep("keyboard", trf("พิมพ์ \"%@\"", Self.short(text)))
-                status = trf("กำลังพิมพ์ \"%@\"…", Self.short(text))
-                let typed = await typeText(id, text: text, submit: command.submit == true)
-                if command.submit == true { await waitForPage() } else { try? await Task.sleep(nanoseconds: 300_000_000) }
-                history.append("\(stepNumber). Typed \"\(text)\" into [\(id)]" + (command.submit == true ? " and pressed Enter" : "") + (typed ? "" : " (element not found)"))
-
-            case "select":
-                guard let id = command.id else { continue }
-                let option = command.option ?? command.text ?? ""
-                addStep("list.bullet", trf("เลือก \"%@\"", Self.short(option)))
-                let ok = await select(id, option: option)
-                await waitForPage()
-                history.append("\(stepNumber). Selected \"\(option)\" in [\(id)]" + (ok ? "" : " (option not found)"))
-
-            case "scroll":
-                let down = (command.direction ?? "down").lowercased() != "up"
-                addStep(down ? "arrow.down" : "arrow.up", down ? tr("เลื่อนลง") : tr("เลื่อนขึ้น"))
-                _ = await js("window.scrollBy(0, \(down ? 1 : -1) * window.innerHeight * 0.85); true")
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                history.append("\(stepNumber). Scrolled \(down ? "down" : "up")")
-
-            case "back":
-                addStep("chevron.backward", tr("ย้อนกลับ"))
-                if webView.canGoBack { webView.goBack() }
-                await waitForPage()
-                history.append("\(stepNumber). Went back")
-
-            default: // wait or anything unknown
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                history.append("\(stepNumber). Waited")
+                break
             }
         }
         let page = await snapshot()
         return RunResult(ok: false, summary: "Ran out of steps. Last page: \(page.title) (\(page.url)). Visible text: \(String(page.text.prefix(1500)))", steps: steps)
+    }
+
+    private enum StepOutcome {
+        case next, pageChanged, finished(RunResult)
+    }
+
+    /// Carries out one command. `.pageChanged` ends a batch because element numbers may no longer match.
+    private func perform(_ command: Command, page: Page, step stepNumber: Int, history: inout [String]) async -> StepOutcome {
+        switch command.action {
+        case "done":
+            addStep("checkmark.circle", tr("เสร็จแล้ว"))
+            return .finished(RunResult(ok: true, summary: command.result ?? command.thought, steps: steps))
+
+        case "fail":
+            addStep("xmark.circle", command.result ?? tr("ทำไม่สำเร็จ"))
+            return .finished(RunResult(ok: false, summary: command.result ?? command.thought, steps: steps))
+
+        case "ask_user":
+            let reason = command.reason ?? command.thought
+            addStep("hand.raised", trf("ขอให้คุณช่วย: %@", reason))
+            let ok = await askUser(.help(reason))
+            if !ok || cancelled { return .finished(stopped()) }
+            history.append("\(stepNumber). Asked the user: \(reason) → the user says it's done.")
+            return .pageChanged
+
+        case "navigate":
+            guard let raw = command.url, let url = URL(string: raw),
+                  ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+                history.append("\(stepNumber). navigate failed: invalid URL")
+                return .next
+            }
+            addStep("globe", trf("เปิด %@", url.host ?? raw))
+            status = trf("กำลังเปิด %@…", url.host ?? raw)
+            webView.load(URLRequest(url: url))
+            await waitForPage()
+            history.append("\(stepNumber). Opened \(raw)")
+            return .pageChanged
+
+        case "click":
+            guard let id = command.id, let element = page.element(id) else {
+                history.append("\(stepNumber). click failed: element \(command.id ?? -1) doesn't exist")
+                return .pageChanged
+            }
+            let label = element.label.isEmpty ? "#\(id)" : element.label
+            if command.confirm == true || Self.looksIrreversible(label) {
+                let ok = await askUser(.confirm(trf("AI จะกด \"%@\"", label)))
+                if cancelled { return .finished(stopped()) }
+                if !ok {
+                    addStep("hand.raised", trf("คุณไม่อนุญาตให้กด \"%@\"", label))
+                    history.append("\(stepNumber). The user did NOT allow clicking \"\(label)\". Don't click it; finish with done/fail and explain.")
+                    return .pageChanged
+                }
+            }
+            addStep("cursorarrow.click", trf("กด \"%@\"", Self.short(label)))
+            status = trf("กำลังกด \"%@\"…", Self.short(label))
+            let clicked = await click(id)
+            await waitForPage()
+            history.append("\(stepNumber). Clicked [\(id)] \"\(label)\"" + (clicked ? "" : " (element not found)"))
+            return .pageChanged
+
+        case "type":
+            guard let id = command.id, let element = page.element(id) else {
+                history.append("\(stepNumber). type failed: element \(command.id ?? -1) doesn't exist")
+                return .pageChanged
+            }
+            if element.isSecret {
+                let ok = await askUser(.help(tr("กรอกรหัสผ่านหรือรหัสยืนยันด้วยตัวเอง แล้วกด \"เสร็จแล้ว ทำต่อ\"")))
+                if !ok || cancelled { return .finished(stopped()) }
+                history.append("\(stepNumber). The user filled in a secret field themselves.")
+                return .pageChanged
+            }
+            let text = command.text ?? ""
+            let submit = command.submit == true
+            addStep("keyboard", trf("พิมพ์ \"%@\"", Self.short(text)))
+            status = trf("กำลังพิมพ์ \"%@\"…", Self.short(text))
+            let typed = await typeText(id, text: text, submit: submit)
+            if submit { await waitForPage() } else { try? await Task.sleep(nanoseconds: 150_000_000) }
+            history.append("\(stepNumber). Typed \"\(text)\" into [\(id)]" + (submit ? " and pressed Enter" : "") + (typed ? "" : " (element not found)"))
+            return submit ? .pageChanged : .next
+
+        case "select":
+            guard let id = command.id else { return .next }
+            let option = command.option ?? command.text ?? ""
+            addStep("list.bullet", trf("เลือก \"%@\"", Self.short(option)))
+            let ok = await select(id, option: option)
+            await waitForIdle()
+            history.append("\(stepNumber). Selected \"\(option)\" in [\(id)]" + (ok ? "" : " (option not found)"))
+            return .next
+
+        case "scroll":
+            let down = (command.direction ?? "down").lowercased() != "up"
+            addStep(down ? "arrow.down" : "arrow.up", down ? tr("เลื่อนลง") : tr("เลื่อนขึ้น"))
+            _ = await js("window.scrollBy(0, \(down ? 1 : -1) * window.innerHeight * 0.85); true")
+            await waitForIdle()
+            history.append("\(stepNumber). Scrolled \(down ? "down" : "up")")
+            return .pageChanged
+
+        case "back":
+            addStep("chevron.backward", tr("ย้อนกลับ"))
+            if webView.canGoBack { webView.goBack() }
+            await waitForPage()
+            history.append("\(stepNumber). Went back")
+            return .pageChanged
+
+        default: // wait or anything unknown
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            history.append("\(stepNumber). Waited")
+            return .pageChanged
+        }
     }
 
     private func stopped() -> RunResult {
@@ -399,18 +427,37 @@ final class BrowserAgent: NSObject, ObservableObject {
         return page
     }
 
+    /// Waits until the page has loaded, then until it stops changing (instead of fixed pauses).
     private func waitForPage() async {
-        try? await Task.sleep(nanoseconds: 400_000_000)
+        try? await Task.sleep(nanoseconds: 150_000_000)
         var waited = 0
-        while waited < 12_000 {
+        while waited < 10_000 {
             if cancelled { return }
             let state = await js("document.readyState") as? String
             if !webView.isLoading && state == "complete" { break }
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            waited += 250
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            waited += 150
         }
-        // Let scripts render the page.
-        try? await Task.sleep(nanoseconds: 700_000_000)
+        await waitForIdle()
+    }
+
+    /// Resolves once the page has had no DOM changes for 300 ms (at most ~2 s).
+    private func waitForIdle() async {
+        let script = """
+        return await new Promise(resolve => {
+          const start = Date.now();
+          let timer = null;
+          const finish = () => { observer.disconnect(); resolve(true); };
+          const observer = new MutationObserver(() => {
+            clearTimeout(timer);
+            if (Date.now() - start > 2000) { finish(); return; }
+            timer = setTimeout(finish, 300);
+          });
+          observer.observe(document.documentElement, {subtree: true, childList: true, characterData: true});
+          timer = setTimeout(finish, 300);
+        });
+        """
+        _ = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page)
     }
 
     private func click(_ id: Int) async -> Bool {
@@ -498,6 +545,9 @@ final class BrowserAgent: NSObject, ObservableObject {
     You control a real web browser inside the Clay iPhone app to finish a task for the user. Each turn you get the current page: URL, title, numbered interactive elements like [12] button "Search", and the visible text.
     Reply with ONE JSON object and nothing else:
     {"thought":"one short sentence","action":"…", …}
+    To do several things on the same page at once (faster), send a list; it stops early if the page changes:
+    {"thought":"…","actions":[{"action":"type","id":5,"text":"…"},{"action":"click","id":6}]}
+    A screenshot of the visible part of the page may be attached; use it together with the element list.
 
     Actions:
     {"action":"navigate","url":"https://…"}
@@ -521,7 +571,7 @@ final class BrowserAgent: NSObject, ObservableObject {
     - When the answer is already visible, finish with done right away.
     """
 
-    private func nextCommand(task: String, history: [String], page: Page, settings: AppSettings) async -> Command? {
+    private func nextCommands(task: String, history: [String], page: Page, settings: AppSettings) async -> [Command]? {
         var prompt = "Task: \(task)\n\n"
         if !history.isEmpty {
             prompt += "Steps so far:\n" + history.suffix(12).joined(separator: "\n") + "\n\n"
@@ -530,14 +580,37 @@ final class BrowserAgent: NSObject, ObservableObject {
         prompt += "Interactive elements:\n" + (page.elements.isEmpty ? "(none)" : page.elements.joined(separator: "\n")) + "\n\n"
         prompt += "Visible text:\n" + (page.text.isEmpty ? "(empty)" : page.text)
 
+        // Models that can see get a screenshot too: buttons drawn as pictures, layouts, maps.
+        var screenshot: ImageAttachment?
+        defer { if let shot = screenshot { ImageStore.delete(shot) } }
+
         for model in Self.models(settings) {
+            var message = ChatMessage(role: .user, text: prompt)
+            if model.provider.supportsAttachments {
+                if screenshot == nil { screenshot = await takeScreenshot() }
+                if let shot = screenshot {
+                    message.images = [shot]
+                    message.text = "[Screenshot of the visible part of the page attached]\n\n" + prompt
+                }
+            }
             let request = ChatRequest(model: model.id, provider: model.provider, apiKey: settings.apiKey(for: model.provider),
-                                      system: Self.systemPrompt, messages: [ChatMessage(role: .user, text: prompt)],
+                                      system: Self.systemPrompt, messages: [message],
                                       maxTokens: 1500, showThinking: false, webSearch: false)
-            guard let raw = try? await AIService.complete(request), let command = Self.parse(raw) else { continue }
-            return command
+            guard let raw = try? await AIService.complete(request) else { continue }
+            let commands = Self.parse(raw)
+            if !commands.isEmpty { return commands }
         }
         return nil
+    }
+
+    private func takeScreenshot() async -> ImageAttachment? {
+        let config = WKSnapshotConfiguration()
+        config.snapshotWidth = NSNumber(value: 600)
+        let image: UIImage? = await withCheckedContinuation { (c: CheckedContinuation<UIImage?, Never>) in
+            webView.takeSnapshot(with: config) { image, _ in c.resume(returning: image) }
+        }
+        guard let jpeg = image?.jpegData(compressionQuality: 0.6) else { return nil }
+        return ImageStore.save(imageData: jpeg)
     }
 
     /// The chosen model when one is picked, otherwise a fast one; the other provider as a backup.
@@ -551,12 +624,20 @@ final class BrowserAgent: NSObject, ObservableObject {
         return list.filter { seen.insert($0.id).inserted }
     }
 
-    static func parse(_ raw: String) -> Command? {
-        guard let start = raw.firstIndex(of: "{"), let end = raw.lastIndex(of: "}"), start < end else { return nil }
-        let jsonText = String(raw[start...end])
-        guard let data = jsonText.data(using: .utf8),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let action = (obj["action"] as? String)?.lowercased() else { return nil }
+    /// One command, or {"actions":[…]} for several on the same page.
+    static func parse(_ raw: String) -> [Command] {
+        guard let start = raw.firstIndex(of: "{"), let end = raw.lastIndex(of: "}"), start < end,
+              let data = String(raw[start...end]).data(using: .utf8),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+        if let list = obj["actions"] as? [[String: Any]] {
+            let thought = obj["thought"] as? String ?? ""
+            return list.compactMap { command(from: $0, thought: thought) }
+        }
+        return command(from: obj, thought: "").map { [$0] } ?? []
+    }
+
+    private static func command(from obj: [String: Any], thought: String) -> Command? {
+        guard let action = (obj["action"] as? String)?.lowercased() else { return nil }
         func int(_ k: String) -> Int? {
             if let n = obj[k] as? NSNumber { return n.intValue }
             if let s = obj[k] as? String { return Int(s.filter { $0.isNumber }) }
@@ -568,7 +649,7 @@ final class BrowserAgent: NSObject, ObservableObject {
             return nil
         }
         return Command(action: action,
-                       thought: obj["thought"] as? String ?? "",
+                       thought: obj["thought"] as? String ?? thought,
                        id: int("id"),
                        text: obj["text"] as? String,
                        url: obj["url"] as? String,

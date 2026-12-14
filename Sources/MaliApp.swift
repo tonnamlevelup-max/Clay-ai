@@ -74,6 +74,11 @@ struct RootView: View {
     @State private var dragOffset: CGFloat = 0
     @State private var tab: MainTab = .chats
     @ObservedObject private var actions = AppActions.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// iPad: the chat list stays on the left; the menu button hides or shows it.
+    @State private var padSidebar = true
+
+    private var isPad: Bool { sizeClass == .regular }
 
     /// The tab bar hides inside a conversation, like in the Claude app.
     private var showTabBar: Bool {
@@ -99,6 +104,74 @@ struct RootView: View {
     }
 
     var body: some View {
+        Group {
+            if isPad { padLayout } else { phoneLayout }
+        }
+        .onChange(of: actions.pending) {
+            // Siri / widget / links always land in the chat tab.
+            if actions.pending != nil {
+                tab = .chats
+                if showSidebar { setSidebar(false) }
+                showSettings = false
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+                .environmentObject(settings)
+                .environmentObject(store)
+                .preferredColorScheme(settings.appearance.colorScheme)
+        }
+    }
+
+    /// iPad and wide windows: sidebar + content side by side, like Claude on iPad.
+    private var padLayout: some View {
+        HStack(spacing: 0) {
+            if padSidebar {
+                SidebarView(
+                    close: {},
+                    openSettings: { showSettings = true },
+                    showChats: { tab = .chats }
+                )
+                .frame(width: 320)
+                .transition(.move(edge: .leading))
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(width: 0.5)
+                    .ignoresSafeArea()
+            }
+            VStack(spacing: 0) {
+                padContent
+                    .frame(maxWidth: 820)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if showTabBar {
+                    MainTabBar(selection: $tab)
+                        .frame(maxWidth: 520)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .background(Theme.background.ignoresSafeArea())
+            .animation(Theme.spring, value: showTabBar)
+        }
+        .animation(Theme.spring, value: padSidebar)
+    }
+
+    @ViewBuilder
+    private var padContent: some View {
+        let toggle = { withAnimation(Theme.spring) { padSidebar.toggle() } }
+        switch tab {
+        case .chats:
+            ChatView(openSidebar: toggle, openSettings: { showSettings = true })
+        case .projects:
+            ProjectsTabView(openSidebar: toggle,
+                            openChats: { withAnimation(Theme.spring) { tab = .chats } })
+        case .code:
+            CodeTabView(openSidebar: toggle)
+        case .artifacts:
+            ArtifactsTabView(openSidebar: toggle)
+        }
+    }
+
+    private var phoneLayout: some View {
         GeometryReader { geo in
             let width = min(geo.size.width * 0.88, 380)
             ZStack(alignment: .leading) {
@@ -149,20 +222,6 @@ struct RootView: View {
                     .zIndex(1)
                 }
             }
-        }
-        .onChange(of: actions.pending) {
-            // Siri / widget / links always land in the chat tab.
-            if actions.pending != nil {
-                tab = .chats
-                if showSidebar { setSidebar(false) }
-                showSettings = false
-            }
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
-                .environmentObject(settings)
-                .environmentObject(store)
-                .preferredColorScheme(settings.appearance.colorScheme)
         }
     }
 
