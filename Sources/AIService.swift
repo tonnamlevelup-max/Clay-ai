@@ -157,6 +157,8 @@ enum AIService {
                         switch req.provider {
                         case .anthropic:
                             events = try anthropicParser.parse(json)
+                        case .groq:
+                            events = try parseOpenAI(json)
                         case .gemini:
                             events = try parseGemini(json).filter { event in
                                 if case .searching(let q) = event {
@@ -191,6 +193,9 @@ enum AIService {
         case .gemini:
             r = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")!)
             r.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        case .groq:
+            r = URLRequest(url: URL(string: "https://api.groq.com/openai/v1/models")!)
+            r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
         r.timeoutInterval = 20
         let result: (Data, URLResponse)
@@ -245,6 +250,27 @@ enum AIService {
             if req.webSearch {
                 body["tools"] = [["type": "web_search_20250305", "name": "web_search", "max_uses": 5]]
             }
+            r.httpBody = try JSONSerialization.data(withJSONObject: body)
+            return r
+
+        case .groq:
+            var r = URLRequest(url: URL(string: "https://api.groq.com/openai/v1/chat/completions")!)
+            r.httpMethod = "POST"
+            r.timeoutInterval = 600
+            r.setValue("application/json", forHTTPHeaderField: "content-type")
+            r.setValue("Bearer \(req.apiKey)", forHTTPHeaderField: "Authorization")
+
+            var messages: [[String: Any]] = []
+            let system = req.system.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !system.isEmpty { messages.append(["role": "system", "content": system]) }
+            messages.append(contentsOf: openAIMessages(req.messages))
+
+            let body: [String: Any] = [
+                "model": req.model,
+                "messages": messages,
+                "stream": true,
+                "max_completion_tokens": min(req.maxTokens, 32000)
+            ]
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
             return r
 
@@ -371,7 +397,71 @@ enum AIService {
         return result
     }
 
+    /// Text-only chat history in OpenAI format (Groq can't read images or PDFs here).
+    private static func openAIMessages(_ messages: [ChatMessage]) -> [[String: Any]] {
+        var result: [[String: Any]] = []
+        for m in messages {
+            var text = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            for file in m.files {
+                if file.isText, let content = FileStore.text(for: file), !content.isEmpty {
+                    text = "File: \(file.displayName)\n```\n\(content)\n```\n\n" + text
+                } else if file.isPDF {
+                    text = "[Attached PDF \"\(file.displayName)\" — not readable by this model]\n" + text
+                }
+            }
+            if !m.images.isEmpty {
+                text = "[\(m.images.count) image(s) attached — not visible to this model]\n" + text
+            }
+            if m.role == .assistant {
+                text = ArtifactParser.stripArtifactsForHistory(text)
+            }
+            guard !text.isEmpty else { continue }
+            let role = m.role == .user ? "user" : "assistant"
+            if var last = result.last, (last["role"] as? String) == role, let prev = last["content"] as? String {
+                last["content"] = prev + "\n\n" + text
+                result[result.count - 1] = last
+            } else {
+                result.append(["role": role, "content": text])
+            }
+        }
+        return result
+    }
+
+    /// Model ids available to this Groq key, for the model picker.
+    static func listGroqModels(key: String) async throws -> [String] {
+        var r = URLRequest(url: URL(string: "https://api.groq.com/openai/v1/models")!)
+        r.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        r.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: r)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            throw AIError.http(status, extractErrorMessage(String(data: data, encoding: .utf8) ?? ""))
+        }
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let items = json["data"] as? [[String: Any]] else { return [] }
+        let skip = ["whisper", "tts", "guard", "embed", "orpheus", "playai"]
+        return items.compactMap { $0["id"] as? String }
+            .filter { id in !skip.contains { id.lowercased().contains($0) } }
+            .sorted()
+    }
+
     // MARK: - Parsing
+
+    private static func parseOpenAI(_ json: [String: Any]) throws -> [StreamEvent] {
+        if let err = json["error"] as? [String: Any] {
+            throw AIError.api(err["message"] as? String ?? "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์")
+        }
+        guard let choices = json["choices"] as? [[String: Any]],
+              let delta = choices.first?["delta"] as? [String: Any] else { return [] }
+        var events: [StreamEvent] = []
+        if let r = (delta["reasoning"] as? String) ?? (delta["reasoning_content"] as? String), !r.isEmpty {
+            events.append(.thinking(r))
+        }
+        if let t = delta["content"] as? String, !t.isEmpty {
+            events.append(.text(t))
+        }
+        return events
+    }
 
     private static func parseGemini(_ json: [String: Any]) throws -> [StreamEvent] {
         if let err = json["error"] as? [String: Any] {

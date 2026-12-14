@@ -260,9 +260,10 @@ struct OnboardingView: View {
                     .foregroundStyle(Theme.textSecondary)
 
                 providerCard(.gemini, title: "Gemini", subtitle: "ของ Google · มีโควตาใช้ฟรี", badge: "แนะนำเริ่มต้น")
+                providerCard(.groq, title: "Groq", subtitle: "ฟรี · เร็วมาก เก่งโค้ด", badge: nil)
                 providerCard(.anthropic, title: "Claude", subtitle: "ของ Anthropic · จ่ายตามการใช้งาน", badge: nil)
 
-                SecureField(provider == .gemini ? "วาง Gemini API key (AIza…)" : "วาง Claude API key (sk-ant-…)", text: $key)
+                SecureField(keyPlaceholder, text: $key)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(16)
@@ -272,9 +273,7 @@ struct OnboardingView: View {
                     .focused($focused)
 
                 HStack {
-                    Link(destination: URL(string: provider == .gemini
-                                          ? "https://aistudio.google.com/apikey"
-                                          : "https://console.anthropic.com/settings/keys")!) {
+                    Link(destination: keyURL) {
                         Label("ยังไม่มี key? กดเพื่อสร้าง", systemImage: "arrow.up.right.square")
                             .font(.footnote)
                     }
@@ -358,6 +357,22 @@ struct OnboardingView: View {
         .disabled(locked)
     }
 
+    private var keyPlaceholder: String {
+        switch provider {
+        case .gemini: return "วาง Gemini API key (AIza…)"
+        case .groq: return "วาง Groq API key (gsk_…)"
+        case .anthropic: return "วาง Claude API key (sk-ant-…)"
+        }
+    }
+
+    private var keyURL: URL {
+        switch provider {
+        case .gemini: return URL(string: "https://aistudio.google.com/apikey")!
+        case .groq: return URL(string: "https://console.groq.com/keys")!
+        case .anthropic: return URL(string: "https://console.anthropic.com/settings/keys")!
+        }
+    }
+
     private func checkKey() {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !k.isEmpty else { return }
@@ -374,6 +389,9 @@ struct OnboardingView: View {
                     settings.modelID = "claude-sonnet-5-5"
                 case .gemini:
                     settings.geminiKey = k
+                    settings.modelID = ModelOption.defaultID
+                case .groq:
+                    settings.groqKey = k
                     settings.modelID = ModelOption.defaultID
                 }
                 checking = false

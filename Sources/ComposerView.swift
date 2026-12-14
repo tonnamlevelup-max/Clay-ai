@@ -414,10 +414,19 @@ struct ModelPickerView: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(Provider.allCases) { provider in
+                Section {
+                    modelRow(id: ModelOption.autoID, name: "✨ Auto", subtitle: ModelOption.auto.subtitle)
+                } footer: {
+                    Text("รูป/PDF/ค้นเว็บ → Gemini · โค้ดและคณิต → Groq · ถ้าเจ้าไหนล่มจะสลับให้เอง")
+                }
+
+                ForEach([Provider.gemini, Provider.groq, Provider.anthropic]) { provider in
                     Section(provider.displayName) {
-                        ForEach(ModelOption.presets.filter { $0.provider == provider }) { option in
-                            modelRow(id: option.id, name: option.name, subtitle: option.subtitle, locked: option.isLocked)
+                        ForEach(ModelOption.presets.filter { $0.provider == provider && !$0.isAuto }) { option in
+                            let noKey = !option.isLocked && settings.apiKey(for: provider).isEmpty
+                            modelRow(id: option.id, name: option.name,
+                                     subtitle: noKey ? "ใส่ \(provider.displayName) key ในตั้งค่าก่อน" : option.subtitle,
+                                     locked: option.isLocked)
                         }
                     }
                 }

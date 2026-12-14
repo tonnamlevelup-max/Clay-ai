@@ -58,6 +58,7 @@ final class AppSettings: ObservableObject {
 
     @Published var anthropicKey: String { didSet { Keychain.set(anthropicKey, for: "anthropicKey") } }
     @Published var geminiKey: String { didSet { Keychain.set(geminiKey, for: "geminiKey") } }
+    @Published var groqKey: String { didSet { Keychain.set(groqKey, for: "groqKey") } }
 
     @Published var modelID: String { didSet { defaults.set(modelID, forKey: "modelID") } }
     @Published var customModelID: String { didSet { defaults.set(customModelID, forKey: "customModelID") } }
@@ -80,7 +81,13 @@ final class AppSettings: ObservableObject {
     init() {
         anthropicKey = Keychain.get("anthropicKey")
         geminiKey = Keychain.get("geminiKey")
+        groqKey = Keychain.get("groqKey")
         // Fall back to the default model if the saved one was removed or is locked.
+        // v5.2: Auto becomes the default model once for everyone.
+        if !defaults.bool(forKey: "didMigrateAuto") {
+            defaults.set(true, forKey: "didMigrateAuto")
+            defaults.set(ModelOption.autoID, forKey: "modelID")
+        }
         let savedModel = defaults.string(forKey: "modelID") ?? ModelOption.defaultID
         if savedModel == "custom" {
             modelID = savedModel
@@ -105,19 +112,21 @@ final class AppSettings: ObservableObject {
         appLockEnabled = defaults.object(forKey: "appLockEnabled") as? Bool ?? false
         memoryEnabled = defaults.object(forKey: "memoryEnabled") as? Bool ?? true
         // People updating from an older version already have a key: skip the welcome screens.
-        let hadKey = !Keychain.get("anthropicKey").isEmpty || !Keychain.get("geminiKey").isEmpty
+        let hadKey = !Keychain.get("anthropicKey").isEmpty || !Keychain.get("geminiKey").isEmpty || !Keychain.get("groqKey").isEmpty
         hasOnboarded = defaults.object(forKey: "hasOnboarded") as? Bool ?? hadKey
     }
 
-    /// System prompt + personal info + style + today's date.
-    var composedSystemPrompt: String {
+    /// System prompt + personal info + style + today's date, for the model that will answer.
+    func composedSystemPrompt(for model: ModelOption) -> String {
         var parts: [String] = []
-        let model = currentModel
         parts.append("""
         You are Clay, the AI assistant inside the Clay app. Clay was created by Claycover'Teams.
         If someone asks who you are, what your name is, or who made you, say you are Clay, made by Claycover'Teams.
-        Clay is powered by the \(model.name) model from \(model.provider == .gemini ? "Google" : "Anthropic"); if the user asks specifically which underlying model or company's technology you run on, answer honestly.
+        Clay is powered by the \(model.name) model (\(model.provider.company)); if the user asks specifically which underlying model or company's technology you run on, answer honestly.
         """)
+        if !model.provider.supportsAttachments {
+            parts.append("You cannot see images or PDF files in this conversation. If the user refers to an attachment you can't see, say so briefly and ask them to describe it or paste the text.")
+        }
         let base = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !base.isEmpty { parts.append(base) }
 
@@ -153,6 +162,58 @@ final class AppSettings: ObservableObject {
         switch provider {
         case .anthropic: return anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
         case .gemini: return geminiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        case .groq: return groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+    }
+
+    // MARK: - Auto model
+
+    struct ModelRoute {
+        let primary: ModelOption
+        let fallback: ModelOption?
+    }
+
+    /// Picks the model for the next reply. Only does anything special in Auto mode.
+    func route(for messages: [ChatMessage]) -> ModelRoute {
+        let chosen = currentModel
+        guard chosen.isAuto else { return ModelRoute(primary: chosen, fallback: nil) }
+
+        let hasGemini = !apiKey(for: .gemini).isEmpty
+        let hasGroq = !apiKey(for: .groq).isEmpty
+        let lastText = messages.last(where: { $0.role == .user })?.text ?? ""
+        let needsGemini = webSearch || messages.contains { !$0.images.isEmpty || $0.files.contains { $0.isPDF } }
+
+        let primary: ModelOption
+        if needsGemini {
+            primary = hasGemini ? .flashLite : .gptOss120
+        } else if Self.looksComplex(lastText) {
+            primary = hasGroq ? .gptOss120 : .hydrogen
+        } else {
+            primary = hasGemini ? .flashLite : (hasGroq ? .gptOss20 : .flashLite)
+        }
+
+        var fallback: ModelOption?
+        switch primary.provider {
+        case .gemini:
+            if hasGroq { fallback = .gptOss120 } else if primary.id != ModelOption.flashLite.id { fallback = .flashLite }
+        case .groq:
+            if hasGemini { fallback = .flashLite }
+        case .anthropic:
+            fallback = nil
+        }
+        return ModelRoute(primary: primary, fallback: fallback)
+    }
+
+    /// Code, maths or long multi-part questions go to the stronger reasoning model.
+    static func looksComplex(_ text: String) -> Bool {
+        let t = text.lowercased()
+        if t.count > 700 || t.contains("```") { return true }
+        let keywords = [
+            "code", "โค้ด", "โค๊ด", "script", "สคริปต์", "สคริป", "function", "ฟังก์ชัน", "bug", "บั๊ก", "error", "debug",
+            "lua", "roblox", "python", "javascript", "typescript", "swift", "java", "c++", "html", "css", "sql", "api",
+            "algorithm", "อัลกอริทึม", "คำนวณ", "สมการ", "คณิต", "math", "พิสูจน์", "โจทย์", "ฟิสิกส์", "สถิติ",
+            "วิเคราะห์", "เปรียบเทียบ", "step by step", "ทีละขั้น", "อธิบายละเอียด"
+        ]
+        return keywords.contains { t.contains($0) }
     }
 }

@@ -15,7 +15,7 @@ struct SettingsView: View {
     }
 
     private var keyStatus: String {
-        let hasGemini = !settings.geminiKey.isEmpty
+        let hasGemini = !settings.geminiKey.isEmpty || !settings.groqKey.isEmpty
         let hasClaude = !ModelOption.claudeLocked && !settings.anthropicKey.isEmpty
         return (hasGemini || hasClaude) ? "เชื่อมต่อแล้ว" : "ยังไม่ได้ใส่"
     }
@@ -289,6 +289,18 @@ struct APIKeySettings: View {
                 Text("key ถูกเก็บใน Keychain ของเครื่องนี้เท่านั้น")
             }
 
+            Section {
+                SecureField("gsk_…", text: $settings.groqKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Link("รับ key ฟรีที่ console.groq.com", destination: URL(string: "https://console.groq.com/keys")!)
+                    .font(.footnote)
+            } header: {
+                Text("Groq")
+            } footer: {
+                Text("ฟรี ไม่ต้องผูกบัตร ตอบเร็วมาก เก่งโค้ดและคณิต (อ่านรูปและ PDF ไม่ได้) ใส่ทั้ง Gemini และ Groq เพื่อให้โหมด Auto ทำงานได้เต็มที่")
+            }
+
             if !ModelOption.claudeLocked {
                 Section {
                     SecureField("sk-ant-…", text: $settings.anthropicKey)
@@ -356,6 +368,8 @@ struct ModelSettings: View {
             } footer: {
                 Text("หน่วยเป็น token ยิ่งมากยิ่งตอบได้ยาว")
             }
+
+            GroqModelsSection()
 
             Section {
                 Picker("ผู้ให้บริการ", selection: $settings.customProvider) {
@@ -565,6 +579,67 @@ struct AppInfoSettings: View {
                     }
                 }
             }
+        }
+    }
+}
+
+
+/// Lists every chat model on the user's Groq account so new ones can be picked without an app update.
+struct GroqModelsSection: View {
+    @EnvironmentObject private var settings: AppSettings
+    @State private var models: [String] = []
+    @State private var loading = false
+    @State private var error: String?
+
+    var body: some View {
+        Section {
+            Button {
+                load()
+            } label: {
+                HStack {
+                    Text(models.isEmpty ? "ดึงรายชื่อโมเดลจาก Groq" : "รีเฟรชรายชื่อ")
+                    Spacer()
+                    if loading { ProgressView() }
+                }
+            }
+            .disabled(settings.groqKey.isEmpty || loading)
+
+            ForEach(models, id: \.self) { id in
+                Button {
+                    settings.customProvider = .groq
+                    settings.customModelID = id
+                    settings.modelID = "custom"
+                } label: {
+                    HStack {
+                        Text(id)
+                            .font(.callout.monospaced())
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        if settings.modelID == "custom" && settings.customModelID == id {
+                            Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("โมเดลทั้งหมดบน Groq")
+        } footer: {
+            Text(error ?? (settings.groqKey.isEmpty ? "ใส่ Groq key ก่อนนะครับ" : "แตะชื่อโมเดลเพื่อใช้ (ไม่ใช่โหมด Auto)"))
+        }
+    }
+
+    private func load() {
+        loading = true
+        error = nil
+        let key = settings.groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task { @MainActor in
+            do {
+                models = try await AIService.listGroqModels(key: key)
+                if models.isEmpty { error = "ไม่พบโมเดล" }
+            } catch {
+                self.error = error.localizedDescription
+            }
+            loading = false
         }
     }
 }

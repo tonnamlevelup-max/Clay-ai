@@ -142,13 +142,27 @@ struct MemoryItem: Identifiable, Codable, Hashable {
 enum Provider: String, Codable, CaseIterable, Identifiable {
     case anthropic
     case gemini
+    case groq
 
     var id: String { rawValue }
+
+    var company: String {
+        switch self {
+        case .anthropic: return "Anthropic"
+        case .gemini: return "Google"
+        case .groq: return "Groq (open-source model)"
+        }
+    }
+
+    /// Can read images / PDFs and search the web through our integration.
+    var supportsAttachments: Bool { self != .groq }
+    var supportsWebSearch: Bool { self != .groq }
 
     var displayName: String {
         switch self {
         case .anthropic: return "Claude (Anthropic)"
         case .gemini: return "Gemini (Google)"
+        case .groq: return "Groq"
         }
     }
 }
@@ -198,21 +212,32 @@ struct ModelOption: Identifiable, Hashable {
     /// Set to false to unlock the Claude models.
     static let claudeLocked = true
 
-    static let defaultID = "gemini-flash-lite-latest"
+    static let defaultID = "auto"
+    static let autoID = "auto"
+
+    var isAuto: Bool { id == ModelOption.autoID }
 
     var isLocked: Bool { provider == .anthropic && ModelOption.claudeLocked }
 
     static func isProviderLocked(_ p: Provider) -> Bool { p == .anthropic && claudeLocked }
 
+    static let auto = ModelOption(id: "auto", name: "Auto", subtitle: "เลือกโมเดลที่เหมาะกับแต่ละข้อความให้เอง", provider: .gemini)
+
+    static let flashLite = ModelOption(id: "gemini-flash-lite-latest", name: "Gemini Flash-Lite", subtitle: "เร็วมาก ประหยัด อ่านรูปและ PDF ได้", provider: .gemini)
+    static let hydrogen = ModelOption(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", subtitle: "รุ่นใหม่ เก่งขึ้น เหมาะกับงานทั่วไปและโค้ด", provider: .gemini)
+    static let gptOss120 = ModelOption(id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", subtitle: "บน Groq · ฉลาด เก่งโค้ดและคณิต ตอบเร็วมาก", provider: .groq)
+    static let gptOss20 = ModelOption(id: "openai/gpt-oss-20b", name: "GPT-OSS 20B", subtitle: "บน Groq · เร็วที่สุด เหมาะกับคำถามสั้นๆ", provider: .groq)
+
     static let presets: [ModelOption] = [
+        auto,
         ModelOption(id: "claude-opus-5-5", name: "Claude Opus 5.5", subtitle: "ฉลาดที่สุด เหมาะกับงานซับซ้อน", provider: .anthropic),
         ModelOption(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", subtitle: "สมดุล เร็วและเก่ง", provider: .anthropic),
         ModelOption(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", subtitle: "เร็วที่สุด ราคาถูก", provider: .anthropic),
-        ModelOption(id: "gemini-flash-lite-latest", name: "Gemini Flash-Lite", subtitle: "เร็วมาก ประหยัด มีโควตาฟรี", provider: .gemini),
-        ModelOption(id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", subtitle: "รุ่นใหม่ เก่งขึ้น เหมาะกับงานทั่วไปและโค้ด", provider: .gemini)
+        flashLite,
+        hydrogen,
+        gptOss120,
+        gptOss20
     ]
 
-    static var defaultModel: ModelOption {
-        presets.first { $0.id == defaultID } ?? presets[0]
-    }
+    static var defaultModel: ModelOption { auto }
 }

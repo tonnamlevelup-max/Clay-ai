@@ -160,6 +160,12 @@ struct MessageView: View {
                 }
             }
             Spacer()
+            if !message.modelName.isEmpty {
+                Text(message.modelName)
+                    .font(.caption2)
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+            }
         }
         .buttonStyle(.pressable)
         .padding(.leading, -8)

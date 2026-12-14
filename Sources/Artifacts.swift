@@ -212,6 +212,9 @@ enum ArtifactParser {
         messages.contains { $0.role == .assistant && $0.text.range(of: "<artifact", options: .caseInsensitive) != nil }
     }
 
+    /// History sent to the model keeps artifacts intact so they can be updated later.
+    static func stripArtifactsForHistory(_ text: String) -> String { text }
+
     /// Replaces artifacts with their titles (for read-aloud).
     static func stripArtifacts(_ text: String) -> String {
         segments(text).map { seg -> String in

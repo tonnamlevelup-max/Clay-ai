@@ -417,23 +417,26 @@ final class ChatStore: ObservableObject {
 
     private func startStreaming(conversationID: UUID, settings: AppSettings, generateTitle: Bool) {
         guard let i = index(of: conversationID) else { return }
-        let model = settings.currentModel
         var history = conversations[i].messages.filter { !$0.isError }
         let project = self.project(conversations[i].projectID)
+        let route = settings.route(for: history)
+        let model = route.primary
+        let isAuto = settings.currentModel.isAuto
 
-        var system = settings.composedSystemPrompt
+        // Memory and project context, added after the base prompt for whichever model answers.
+        var extras = ""
         if settings.memoryEnabled && !memories.isEmpty && !conversations[i].isIncognito {
-            system += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant; don't list it or mention having memory unless asked):\n"
-            system += memories.map { "- " + $0.text }.joined(separator: "\n")
+            extras += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant; don't list it or mention having memory unless asked):\n"
+            extras += memories.map { "- " + $0.text }.joined(separator: "\n")
         }
         if let project = project {
-            system += "\n\nThis chat belongs to the user's project \"\(project.name)\"."
+            extras += "\n\nThis chat belongs to the user's project \"\(project.name)\"."
             let instructions = project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
             if !instructions.isEmpty {
-                system += "\nProject instructions (follow them in every reply):\n\(instructions)"
+                extras += "\nProject instructions (follow them in every reply):\n\(instructions)"
             }
             if !project.files.isEmpty {
-                system += "\nThe project's reference files are attached at the start of the conversation. Use them as background knowledge."
+                extras += "\nThe project's reference files are attached at the start of the conversation. Use them as background knowledge."
                 let knowledge = ChatMessage(role: .user,
                                             text: "[ไฟล์อ้างอิงของโปรเจกต์ \(project.name)]",
                                             files: project.files)
@@ -441,49 +444,78 @@ final class ChatStore: ObservableObject {
             }
         }
 
-        let placeholder = ChatMessage(role: .assistant, text: "", modelName: model.name)
+        func label(_ m: ModelOption) -> String { isAuto ? "Auto · \(m.name)" : m.name }
+
+        func makeRequest(_ m: ModelOption) -> ChatRequest {
+            ChatRequest(
+                model: m.id,
+                provider: m.provider,
+                apiKey: settings.apiKey(for: m.provider),
+                system: settings.composedSystemPrompt(for: m) + extras,
+                messages: history,
+                maxTokens: settings.maxTokens,
+                showThinking: settings.showThinking,
+                webSearch: settings.webSearch && m.provider.supportsWebSearch
+            )
+        }
+
+        let placeholder = ChatMessage(role: .assistant, text: "", modelName: label(model))
         conversations[i].messages.append(placeholder)
         let messageID = placeholder.id
 
-        let request = ChatRequest(
-            model: model.id,
-            provider: model.provider,
-            apiKey: settings.apiKey(for: model.provider),
-            system: system,
-            messages: history,
-            maxTokens: settings.maxTokens,
-            showThinking: settings.showThinking,
-            webSearch: settings.webSearch
-        )
+        let firstRequest = makeRequest(model)
+        let fallbackRequest: ChatRequest? = route.fallback.map { makeRequest($0) }
+        let fallbackLabel: String? = route.fallback.map { label($0) }
 
         isStreaming = true
         streamingMessageID = messageID
 
         streamTask = Task { @MainActor [weak self] in
+            var request = firstRequest
+            var nextRequest = fallbackRequest
             var failure: Error?
-            do {
-                for try await event in AIService.stream(request) {
-                    guard let self = self else { return }
-                    switch event {
-                    case .text(let t):
-                        self.updateMessage(conversationID, messageID) { $0.text += t }
-                    case .thinking(let t):
-                        self.updateMessage(conversationID, messageID) { $0.thinking += t }
-                    case .searching(let q):
-                        self.updateMessage(conversationID, messageID) { m in
-                            if !m.searchQueries.contains(q) { m.searchQueries.append(q) }
-                        }
-                    case .sources(let links):
-                        self.updateMessage(conversationID, messageID) { m in
-                            for link in links where !m.sources.contains(where: { $0.url == link.url }) {
-                                m.sources.append(link)
+
+            while true {
+                failure = nil
+                do {
+                    for try await event in AIService.stream(request) {
+                        guard let self = self else { return }
+                        switch event {
+                        case .text(let t):
+                            self.updateMessage(conversationID, messageID) { $0.text += t }
+                        case .thinking(let t):
+                            self.updateMessage(conversationID, messageID) { $0.thinking += t }
+                        case .searching(let q):
+                            self.updateMessage(conversationID, messageID) { m in
+                                if !m.searchQueries.contains(q) { m.searchQueries.append(q) }
+                            }
+                        case .sources(let links):
+                            self.updateMessage(conversationID, messageID) { m in
+                                for link in links where !m.sources.contains(where: { $0.url == link.url }) {
+                                    m.sources.append(link)
+                                }
                             }
                         }
                     }
+                } catch {
+                    failure = error
                 }
-            } catch {
-                failure = error
+                guard let self = self else { return }
+
+                // Auto mode: if the first model failed before writing anything, quietly try the other one.
+                let wroteNothing = self.message(conversationID, messageID)?.text.isEmpty ?? true
+                if failure != nil, !Task.isCancelled, wroteNothing, let next = nextRequest {
+                    nextRequest = nil
+                    request = next
+                    self.updateMessage(conversationID, messageID) { m in
+                        m.thinking = ""
+                        m.modelName = fallbackLabel ?? m.modelName
+                    }
+                    continue
+                }
+                break
             }
+
             guard let self = self else { return }
             self.finishStreaming(conversationID: conversationID, messageID: messageID, error: failure)
             if generateTitle && failure == nil {
@@ -494,6 +526,11 @@ final class ChatStore: ObservableObject {
                 self.updateMemories(conversationID: conversationID, replyID: messageID, request: request)
             }
         }
+    }
+
+    private func message(_ convID: UUID, _ msgID: UUID) -> ChatMessage? {
+        guard let i = index(of: convID) else { return nil }
+        return conversations[i].messages.first { $0.id == msgID }
     }
 
     private func updateMessage(_ convID: UUID, _ msgID: UUID, _ change: (inout ChatMessage) -> Void) {
