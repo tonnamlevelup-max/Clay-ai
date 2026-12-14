@@ -30,11 +30,17 @@ struct AppContainer: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var locked = true
     @State private var showSplash = true
+    @ObservedObject private var google = GoogleAccount.shared
 
     var body: some View {
         ZStack {
             if !settings.hasOnboarded {
                 OnboardingView()
+                    .transition(.opacity)
+            } else if !google.hasAccount {
+                // Signed out: sign in again before using Clay.
+                SignInScreen { _ in }
+                    .background(Theme.background.ignoresSafeArea())
                     .transition(.opacity)
             } else {
                 // Rebuilt when the language changes so every label updates.

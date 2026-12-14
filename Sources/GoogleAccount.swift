@@ -33,7 +33,9 @@ final class GoogleAccount: NSObject, ObservableObject {
     private let tokenKey = "google.oauth"
 
     /// Claycover'Teams' own Google Cloud client (iOS, bundle app.mali.chat). Not a secret: iOS clients have none.
-    static let defaultClientID = "142088337166-6t0e1vlnp6ale7df3tsfmudm6oii0bue.apps.googleusercontent.com"
+    static let defaultClientID = "501849782597-dpl4rnufkbsilsk3fb9c66g1hjdbecfp.apps.googleusercontent.com"
+    /// Earlier built-in IDs: replaced automatically by the current one.
+    private static let oldClientIDs = ["142088337166-6t0e1vlnp6ale7df3tsfmudm6oii0bue.apps.googleusercontent.com"]
     private var authSession: ASWebAuthenticationSession?
 
     static let gmailRead = "https://www.googleapis.com/auth/gmail.readonly"
@@ -42,13 +44,15 @@ final class GoogleAccount: NSObject, ObservableObject {
     static let driveFile = "https://www.googleapis.com/auth/drive.file"
 
     var isSignedIn: Bool { profile != nil && OAuthTokens.load(tokenKey) != nil }
+    /// Has a Google account in Clay. Stays true when the sign-in merely expires, so you're never locked out of your chats.
+    var hasAccount: Bool { profile != nil }
     var hasGmail: Bool { grantedScopes.contains(Self.gmailRead) }
     var hasDrive: Bool { grantedScopes.contains(Self.driveRead) }
 
     private override init() {
         let d = UserDefaults.standard
         let saved = d.string(forKey: "google.clientID") ?? ""
-        clientID = saved.isEmpty ? Self.defaultClientID : saved
+        clientID = (saved.isEmpty || Self.oldClientIDs.contains(saved)) ? Self.defaultClientID : saved
         wantsGmail = d.object(forKey: "google.gmail") as? Bool ?? true
         wantsDrive = d.object(forKey: "google.drive") as? Bool ?? true
         if let data = d.data(forKey: "google.profile") { profile = try? JSONDecoder().decode(Profile.self, from: data) }

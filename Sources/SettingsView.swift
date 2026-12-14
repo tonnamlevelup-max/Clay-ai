@@ -125,6 +125,14 @@ struct SettingsView: View {
                     Text(initial)
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
+                    if let pic = GoogleAccount.shared.profile?.picture, GoogleAccount.shared.isSignedIn, let url = URL(string: pic) {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: {
+                            Color.clear
+                        }
+                        .clipShape(Circle())
+                    }
                 }
                 .frame(width: 56, height: 56)
 
@@ -132,7 +140,8 @@ struct SettingsView: View {
                     Text(settings.userName.isEmpty ? tr("ตั้งชื่อของคุณ") : settings.userName)
                         .font(.title3.weight(.medium))
                         .foregroundStyle(Theme.textPrimary)
-                    Text(trf("ส่วนตัว · %@", settings.currentModel.name))
+                    Text(GoogleAccount.shared.isSignedIn ? (GoogleAccount.shared.profile?.email ?? "")
+                         : trf("ส่วนตัว · %@", settings.currentModel.name))
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
                 }

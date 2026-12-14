@@ -134,6 +134,7 @@ struct OnboardingView: View {
     @State private var errorText: String?
     @State private var lockEnabled = false
     @FocusState private var focused: Bool
+    @ObservedObject private var google = GoogleAccount.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -175,41 +176,15 @@ struct OnboardingView: View {
         .padding(.top, 12)
     }
 
-    // Step 0
+    // Step 0: sign in with Google (required)
     private var welcome: some View {
-        VStack(spacing: 20) {
-            Picker("Language / ภาษา", selection: $settings.language) {
-                ForEach(AppLanguage.allCases) { lang in
-                    Text(lang.label).tag(lang)
-                }
+        SignInScreen { profile in
+            if settings.userName.trimmingCharacters(in: .whitespaces).isEmpty {
+                let first = profile.name.split(separator: " ").first.map(String.init) ?? profile.name
+                settings.userName = first
+                name = first
             }
-            .pickerStyle(.segmented)
-            .frame(width: 200)
-            .padding(.top, 12)
-            Spacer()
-            MaliLogo(size: 104)
-            Text("Clay")
-                .font(.system(size: 44, weight: .regular, design: .serif))
-                .foregroundStyle(Theme.textPrimary)
-            Text(tr("ผู้ช่วย AI ส่วนตัวของคุณ\nคิด เขียน ค้นหา และสร้างไปด้วยกัน"))
-                .font(.body)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.textSecondary)
-            Spacer()
-            VStack(alignment: .leading, spacing: 14) {
-                feature("bubble.left.and.text.bubble.right", tr("คุยได้ทุกเรื่อง ภาษาไทยลื่นไหล"))
-                feature("photo.on.rectangle.angled", tr("ส่งรูปและ PDF ให้ช่วยอ่าน"))
-                feature("square.stack.3d.up", tr("สร้างหน้าเว็บ เกม และแผนภาพ"))
-                feature("lock.shield", tr("แชตเก็บในเครื่องคุณเท่านั้น"))
-            }
-            .padding(.horizontal, 32)
-            Spacer()
-            primaryButton(tr("เริ่มต้นใช้งาน")) { go(.name) }
-            Text(tr("สร้างโดย Claycover'Teams"))
-                .font(.caption)
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.top, -8)
-                .padding(.bottom, 8)
+            go(settings.userName.isEmpty ? .name : .connect)
         }
     }
 
@@ -467,4 +442,215 @@ struct OnboardingView: View {
         .padding(.horizontal, 24)
         .padding(.bottom, 20)
     }
+}
+
+
+/// The four-colour Google "G", drawn (no logo image needed).
+struct GoogleGlyph: View {
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let line = size * 0.2
+            let r = (size - line) / 2
+            let center = CGPoint(x: size / 2, y: size / 2)
+            ZStack {
+                arc(center, r, from: -40, to: 45).stroke(Color(red: 0.26, green: 0.52, blue: 0.96), lineWidth: line)
+                arc(center, r, from: 45, to: 135).stroke(Color(red: 0.20, green: 0.66, blue: 0.33), lineWidth: line)
+                arc(center, r, from: 135, to: 200).stroke(Color(red: 0.98, green: 0.74, blue: 0.02), lineWidth: line)
+                arc(center, r, from: 200, to: 320).stroke(Color(red: 0.92, green: 0.26, blue: 0.21), lineWidth: line)
+                Rectangle()
+                    .fill(Color(red: 0.26, green: 0.52, blue: 0.96))
+                    .frame(width: size * 0.48, height: line)
+                    .position(x: center.x + size * 0.24, y: center.y)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    private func arc(_ c: CGPoint, _ r: CGFloat, from: Double, to: Double) -> Path {
+        Path { p in
+            p.addArc(center: c, radius: r, startAngle: .degrees(from), endAngle: .degrees(to), clockwise: false)
+        }
+    }
+}
+
+
+/// Original art for the sign-in screen: Clay's open "C" with clay-coloured pebbles orbiting it.
+struct WelcomeArt: View {
+    @State private var spin = false
+    @State private var drawn = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let pebbles: [CGFloat] = [0.085, 0.06, 0.07, 0.045]
+            ZStack {
+                // Soft halo
+                Circle()
+                    .fill(Theme.accent.opacity(0.10))
+                    .frame(width: size * 0.92, height: size * 0.92)
+                    .scaleEffect(spin ? 1.04 : 0.96)
+
+                // Orbit line
+                Circle()
+                    .stroke(Theme.textTertiary.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [3, 7]))
+                    .frame(width: size * 0.78, height: size * 0.78)
+
+                // The open "C"
+                Circle()
+                    .trim(from: 0.5 - (drawn ? 0.39 : 0), to: 0.5 + (drawn ? 0.39 : 0))
+                    .stroke(Theme.textPrimary, style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round))
+                    .frame(width: size * 0.42, height: size * 0.42)
+                Circle()
+                    .fill(Theme.accent)
+                    .frame(width: size * 0.09, height: size * 0.09)
+                    .offset(x: size * 0.21)
+                    .scaleEffect(drawn ? 1 : 0.01)
+
+                // Orbiting pebbles
+                ForEach(0..<4, id: \.self) { i in
+                    Circle()
+                        .fill(Theme.accent.opacity(i == 0 ? 1 : 0.85 - Double(i) * 0.15))
+                        .frame(width: size * pebbles[i], height: size * pebbles[i])
+                        .offset(x: size * 0.39)
+                        .rotationEffect(.degrees(Double(i) * 92 + (spin ? 360 : 0)))
+                }
+            }
+            .frame(width: size, height: size)
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 1.0).delay(0.2)) { drawn = true }
+            withAnimation(.linear(duration: 24).repeatForever(autoreverses: false)) { spin = true }
+        }
+    }
+}
+
+
+/// The sign-in screen (first launch, and whenever you're signed out). Signing in with Google is required.
+struct SignInScreen: View {
+    var onSignedIn: (GoogleAccount.Profile) -> Void
+    @EnvironmentObject private var settings: AppSettings
+    @ObservedObject private var google = GoogleAccount.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Menu {
+                    Picker("Language / ภาษา", selection: $settings.language) {
+                        ForEach(AppLanguage.allCases) { lang in
+                            Text(lang.label).tag(lang)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe")
+                        Text(settings.language.label)
+                    }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(Capsule().fill(Theme.composer))
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+
+            // Wordmark
+            HStack(spacing: 10) {
+                MaliLogo(size: 34)
+                Text("Clay")
+                    .font(.system(size: 34, weight: .regular, design: .serif))
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            .padding(.top, 8)
+
+            Spacer()
+            WelcomeArt()
+                .frame(width: 260, height: 260)
+            Spacer()
+
+            Text(tr("AI ที่ช่วยให้ทุกอย่างง่ายขึ้น"))
+                .font(.system(size: 34, weight: .regular, design: .serif))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 24)
+            Spacer()
+
+            signInButtons
+
+            Text(tr("สร้างโดย Claycover'Teams · แชตของคุณเก็บในเครื่องนี้เท่านั้น"))
+                .font(.caption)
+                .foregroundStyle(Theme.textTertiary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+                .padding(.bottom, 12)
+        }
+    }
+
+    /// Like Claude's first screen: continue with Google (Apple is coming soon).
+    private var signInButtons: some View {
+        VStack(spacing: 12) {
+            Button {
+                Task { @MainActor in
+                    await google.signIn()
+                    if let p = google.profile, google.isSignedIn {
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        onSignedIn(p)
+                    }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    if google.isWorking {
+                        ProgressView().tint(.black)
+                    } else {
+                        GoogleGlyph().frame(width: 22, height: 22)
+                    }
+                    Text("Continue with Google")
+                }
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
+                .background(Capsule().fill(Color.white))
+                .overlay(Capsule().stroke(Color.black.opacity(0.08), lineWidth: 1))
+            }
+            .buttonStyle(.pressable)
+            .disabled(google.isWorking)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "apple.logo")
+                        .font(.system(size: 20))
+                    Text("Continue with Apple")
+                    Text("Coming soon")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.accent.opacity(0.15)))
+                }
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.black.opacity(0.45))
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
+                .background(Capsule().fill(Color.white.opacity(0.75)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Coming soon")
+
+            if let e = google.lastError {
+                Text(e)
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 18)
+    }
+
 }
