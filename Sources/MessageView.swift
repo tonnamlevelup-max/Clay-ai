@@ -14,37 +14,6 @@ struct MessageView: View {
 
     @ObservedObject private var speaker = Speaker.shared
     @Environment(\.chatTheme) private var chatTheme
-    @State private var heartTrigger = 0
-
-    private func toggleHeart() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        if message.reaction == "❤️" {
-            onReact(nil)
-        } else {
-            heartTrigger += 1
-            onReact("❤️")
-        }
-    }
-
-    @ViewBuilder
-    private var reactionMenu: some View {
-        ControlGroup {
-            ForEach(Reactions.all, id: \.self) { emoji in
-                Button(emoji) {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onReact(message.reaction == emoji ? nil : emoji)
-                }
-            }
-        }
-        .controlGroupStyle(.compactMenu)
-        if message.reaction != nil {
-            Button {
-                onReact(nil)
-            } label: {
-                Label("เอารีแอคชันออก", systemImage: "xmark.circle")
-            }
-        }
-    }
 
     var body: some View {
         if message.role == .user {
@@ -76,17 +45,7 @@ struct MessageView: View {
                         .background(chatTheme.userBubble)
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(HeartPop(trigger: heartTrigger, color: chatTheme.accent))
-                        .overlay(alignment: .bottomLeading) {
-                            if let r = message.reaction {
-                                ReactionBadge(emoji: r)
-                                    .offset(x: -8, y: 12)
-                            }
-                        }
-                        .padding(.bottom, message.reaction == nil ? 0 : 10)
-                        .onTapGesture(count: 2) { toggleHeart() }
                         .contextMenu {
-                            reactionMenu
                             Button {
                                 UIPasteboard.general.string = message.text
                             } label: {
@@ -136,12 +95,9 @@ struct MessageView: View {
                 }
             } else {
                 MessageBodyView(text: message.text, onOpenArtifact: onOpenArtifact)
-                    .overlay(HeartPop(trigger: heartTrigger, color: chatTheme.accent))
                     .contentShape(Rectangle())
-                    .simultaneousGesture(TapGesture(count: 2).onEnded { if !isStreaming { toggleHeart() } })
                     .contextMenu {
                         if !isStreaming {
-                            reactionMenu
                             Button {
                                 UIPasteboard.general.string = message.text
                             } label: {
@@ -202,14 +158,6 @@ struct MessageView: View {
                     Image(systemName: "arrow.clockwise")
                         .actionIcon()
                 }
-            }
-            if let r = message.reaction, r != "👍", r != "👎" {
-                Button {
-                    onReact(nil)
-                } label: {
-                    ReactionBadge(emoji: r)
-                }
-                .padding(.leading, 4)
             }
             Spacer()
         }

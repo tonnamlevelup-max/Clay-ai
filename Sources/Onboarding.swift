@@ -197,6 +197,11 @@ struct OnboardingView: View {
             .padding(.horizontal, 32)
             Spacer()
             primaryButton("เริ่มต้นใช้งาน") { go(.name) }
+            Text("สร้างโดย Claycover'Teams")
+                .font(.caption)
+                .foregroundStyle(Theme.textTertiary)
+                .padding(.top, -8)
+                .padding(.bottom, 8)
         }
     }
 

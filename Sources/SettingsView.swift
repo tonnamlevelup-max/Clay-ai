@@ -106,7 +106,7 @@ struct SettingsView: View {
             .alert("Clay", isPresented: $showAbout) {
                 Button("ตกลง", role: .cancel) {}
             } message: {
-                Text("เวอร์ชัน \(appVersion)\nผู้ช่วย AI ส่วนตัวของคุณ\nแชตและ key เก็บอยู่ในเครื่องนี้เท่านั้น")
+                Text("เวอร์ชัน \(appVersion)\nสร้างโดย Claycover'Teams\n\nผู้ช่วย AI ส่วนตัวของคุณ\nแชตและ key เก็บอยู่ในเครื่องนี้เท่านั้น")
             }
         }
         .tint(Theme.accent)
@@ -546,6 +546,9 @@ struct AppInfoSettings: View {
                     MaliLogo(size: 52)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Clay").font(.headline)
+                        Text("โดย Claycover'Teams")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textSecondary)
                         Text("เวอร์ชัน \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")")
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)

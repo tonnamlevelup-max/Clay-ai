@@ -602,11 +602,7 @@ final class ChatStore: ObservableObject {
             guard !lines.isEmpty else { return }
             let before = self.memories.count
             for line in lines.prefix(5) { self.addMemory(line) }
-            guard self.memories.count > before, let newest = self.memories.last else { return }
-            self.memoryToast = newest.text
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
-                if self?.memoryToast == newest.text { self?.memoryToast = nil }
-            }
+            _ = before // memories are saved quietly, no on-screen notice
         }
     }
 

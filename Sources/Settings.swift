@@ -112,6 +112,12 @@ final class AppSettings: ObservableObject {
     /// System prompt + personal info + style + today's date.
     var composedSystemPrompt: String {
         var parts: [String] = []
+        let model = currentModel
+        parts.append("""
+        You are Clay, the AI assistant inside the Clay app. Clay was created by Claycover'Teams.
+        If someone asks who you are, what your name is, or who made you, say you are Clay, made by Claycover'Teams.
+        Clay is powered by the \(model.name) model from \(model.provider == .gemini ? "Google" : "Anthropic"); if the user asks specifically which underlying model or company's technology you run on, answer honestly.
+        """)
         let base = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !base.isEmpty { parts.append(base) }
 

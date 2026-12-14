@@ -39,6 +39,18 @@ struct SplashView: View {
             }
             .scaleEffect(leaving ? 1.06 : 1)
             .opacity(leaving ? 0 : 1)
+
+            VStack(spacing: 2) {
+                Spacer()
+                Text("from")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                Text("Claycover'Teams")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .padding(.bottom, 24)
+            .opacity(title && !leaving ? 1 : 0)
         }
         .onAppear(perform: run)
     }

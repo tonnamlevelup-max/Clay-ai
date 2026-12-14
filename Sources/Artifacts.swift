@@ -107,7 +107,8 @@ enum ArtifactParser {
 
     static func segments(_ text: String) -> [ArtifactSegment] {
         guard text.range(of: "<artifact", options: .caseInsensitive) != nil, let regex = openRegex else {
-            return [.markdown(0, text)]
+            let visible = trimPartialTag(text)
+            return visible.isEmpty ? [] : [.markdown(0, visible)]
         }
 
         var result: [ArtifactSegment] = []
@@ -156,11 +157,22 @@ enum ArtifactParser {
                !md[r.lowerBound...].contains(">") {
                 md = String(md[..<r.lowerBound])
             }
+            md = trimPartialTag(md)
             if !md.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 result.append(.markdown(counter, md))
             }
         }
         return result
+    }
+
+    /// Removes a trailing "<", "<ar", "<artif"… that may be the start of an artifact tag still streaming in.
+    private static func trimPartialTag(_ text: String) -> String {
+        guard let lt = text.lastIndex(of: "<") else { return text }
+        let tail = text[lt...].lowercased()
+        if tail.count <= "<artifact".count, "<artifact".hasPrefix(tail) {
+            return String(text[..<lt])
+        }
+        return text
     }
 
     static func artifacts(in text: String) -> [Artifact] {

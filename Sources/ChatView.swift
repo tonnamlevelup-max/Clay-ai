@@ -42,28 +42,6 @@ struct ChatView: View {
         .background(ChatBackground(theme: chatTheme))
         .overlay(HeartBurst(trigger: heartBurst))
         .environment(\.chatTheme, chatTheme)
-        .overlay(alignment: .top) {
-            if let note = store.memoryToast {
-                HStack(spacing: 8) {
-                    Image(systemName: "brain.head.profile")
-                        .foregroundStyle(Theme.accent)
-                    Text("จำไว้แล้ว: \(note)")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(2)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Theme.composerBorder, lineWidth: Theme.hairline))
-                .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
-                .padding(.top, 52)
-                .padding(.horizontal, 20)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .onTapGesture { store.memoryToast = nil }
-            }
-        }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: store.memoryToast)
         .sheet(item: $editingMessage) { msg in
             EditMessageSheet(text: $editText) {
                 store.edit(messageID: msg.id, newText: editText, settings: settings)
@@ -346,6 +324,17 @@ struct ChatView: View {
         pendingImages = []
         pendingFiles = []
         store.send(text: text, images: images, files: files, settings: settings)
+
+        // The Thai keyboard (and autocorrect) can commit its unfinished word right after we clear
+        // the field, which puts the sent text back. Clear again once the keyboard has settled.
+        for delay in [0.0, 0.08, 0.25] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                let leftover = input.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !leftover.isEmpty && text.contains(leftover) {
+                    input = ""
+                }
+            }
+        }
     }
 
     private func haptic() {
