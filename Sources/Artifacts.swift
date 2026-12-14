@@ -88,6 +88,7 @@ enum ArtifactSegment: Identifiable {
     case artifact(Int, Artifact)
     case visual(Int, InlineVisual)
     case file(Int, GeneratedFile)
+    case action(Int, AgentAction)
 
     var id: Int {
         switch self {
@@ -95,6 +96,7 @@ enum ArtifactSegment: Identifiable {
         case .artifact(let i, _): return i
         case .visual(let i, _): return i
         case .file(let i, _): return i
+        case .action(let i, _): return i
         }
     }
 }
@@ -102,8 +104,8 @@ enum ArtifactSegment: Identifiable {
 // MARK: - Parsing
 
 enum ArtifactParser {
-    private static let openRegex = try? NSRegularExpression(pattern: "<(artifact|visual|file)\\b([^>]*)>", options: [.caseInsensitive])
-    private static let tagNames = ["<artifact", "<visual", "<file"]
+    private static let openRegex = try? NSRegularExpression(pattern: "<(artifact|visual|file|action)\\b([^>]*)>", options: [.caseInsensitive])
+    private static let tagNames = ["<artifact", "<visual", "<file", "<action"]
 
     private static func containsTag(_ text: String) -> Bool {
         tagNames.contains { text.range(of: $0, options: .caseInsensitive) != nil }
@@ -154,6 +156,7 @@ enum ArtifactParser {
         let ns = text as NSString
         var cursor = 0
         var counter = 0
+        var actionCounter = 0
 
         while cursor < ns.length {
             let searchRange = NSRange(location: cursor, length: ns.length - cursor)
@@ -185,6 +188,25 @@ enum ArtifactParser {
                     isComplete: complete)))
                 counter += 1
                 cursor = complete ? closeRange.location + closeRange.length : ns.length
+                continue
+            }
+            if tag == "action" {
+                // Also accept a self-closing <action … />.
+                let rawAttrs = ns.substring(with: open.range(at: 2))
+                let selfClosing = rawAttrs.trimmingCharacters(in: .whitespaces).hasSuffix("/")
+                result.append(.action(counter, AgentAction(
+                    index: actionCounter,
+                    type: attrs["type"] ?? "",
+                    attrs: attrs,
+                    body: selfClosing ? "" : cleanContent(raw),
+                    isComplete: selfClosing || complete)))
+                counter += 1
+                actionCounter += 1
+                if selfClosing {
+                    cursor = contentStart
+                } else {
+                    cursor = complete ? closeRange.location + closeRange.length : ns.length
+                }
                 continue
             }
             if tag == "file" {
@@ -238,6 +260,13 @@ enum ArtifactParser {
         return text
     }
 
+    static func actions(in text: String) -> [AgentAction] {
+        segments(text).compactMap {
+            if case .action(_, let a) = $0 { return a }
+            return nil
+        }
+    }
+
     static func artifacts(in text: String) -> [Artifact] {
         segments(text).compactMap {
             if case .artifact(_, let a) = $0 { return a }
@@ -286,6 +315,7 @@ enum ArtifactParser {
             case .artifact(_, let a): return "\n(\(a.title))\n"
             case .visual(_, let v): return v.title.isEmpty ? "" : "\n(\(v.title))\n"
             case .file(_, let f): return "\n(\(f.name))\n"
+            case .action: return ""
             }
         }.joined()
     }
@@ -481,6 +511,9 @@ struct ArtifactCard: View {
 /// Message text with artifacts shown as cards.
 struct MessageBodyView: View {
     let text: String
+    var messageID: UUID? = nil
+    var actionResults: [String: AgentResult] = [:]
+    var isStreaming = false
     var onOpenArtifact: (Artifact) -> Void
 
     var body: some View {
@@ -496,6 +529,11 @@ struct MessageBodyView: View {
                     InlineVisualView(visual: v)
                 case .file(_, let f):
                     GeneratedFileCard(file: f)
+                case .action(_, let a):
+                    if let messageID = messageID {
+                        AgentActionCard(action: a, result: actionResults[String(a.index)],
+                                        messageID: messageID, isStreaming: isStreaming)
+                    }
                 }
             }
         }

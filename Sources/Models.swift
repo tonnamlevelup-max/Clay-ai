@@ -50,9 +50,13 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     /// Earlier and current versions of an AI reply (after "retry"); `text` is the one shown.
     var variants: [String] = []
     var variantIndex: Int = 0
+    /// Agent: results of the actions in this reply, keyed by the action's position ("0", "1", …).
+    var actionResults: [String: AgentResult] = [:]
+    /// Agent: lookup results sent back to the AI; kept in the history but not shown.
+    var isHidden: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt, reaction, skillID, variants, variantIndex
+        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt, reaction, skillID, variants, variantIndex, actionResults, isHidden
     }
 }
 
@@ -75,6 +79,8 @@ extension ChatMessage {
         skillID = try c.decodeIfPresent(UUID.self, forKey: .skillID)
         variants = try c.decodeIfPresent([String].self, forKey: .variants) ?? []
         variantIndex = try c.decodeIfPresent(Int.self, forKey: .variantIndex) ?? 0
+        actionResults = (try? c.decodeIfPresent([String: AgentResult].self, forKey: .actionResults)) ?? [:]
+        isHidden = try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false
     }
 }
 
@@ -98,7 +104,7 @@ struct Conversation: Identifiable, Codable, Hashable {
     /// The whole chat as Markdown, for sharing / exporting.
     var markdown: String {
         var out = "# \(title)\n\n"
-        for m in messages where !m.isError {
+        for m in messages where !m.isError && !m.isHidden {
             out += m.role == .user ? tr("**คุณ:**\n\n") : "**AI\(m.modelName.isEmpty ? "" : " (\(m.modelName))"):**\n\n"
             for f in m.files { out += "📎 \(f.displayName)\n\n" }
             if !m.images.isEmpty { out += trf("🖼️ รูปภาพ %@ รูป\n\n", m.images.count) }

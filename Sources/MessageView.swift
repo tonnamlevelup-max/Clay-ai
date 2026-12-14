@@ -125,7 +125,9 @@ struct MessageView: View {
                         .padding(.vertical, 6)
                 }
             } else {
-                MessageBodyView(text: message.text, onOpenArtifact: onOpenArtifact)
+                MessageBodyView(text: message.text, messageID: message.id,
+                                actionResults: message.actionResults, isStreaming: isStreaming,
+                                onOpenArtifact: onOpenArtifact)
                     .contentShape(Rectangle())
                     .contextMenu {
                         if !isStreaming {

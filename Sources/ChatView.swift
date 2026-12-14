@@ -28,7 +28,7 @@ struct ChatView: View {
     private func findMatches(_ conv: Conversation) -> [UUID] {
         let q = findQuery.trimmingCharacters(in: .whitespaces).lowercased()
         guard findActive, !q.isEmpty else { return [] }
-        return conv.messages.filter { $0.text.lowercased().contains(q) }.map { $0.id }
+        return conv.messages.filter { !$0.isHidden && $0.text.lowercased().contains(q) }.map { $0.id }
     }
 
     /// Text after "/" while the user is typing a skill command.
@@ -89,7 +89,14 @@ struct ChatView: View {
             findQuery = ""
         }
         .onChange(of: actions.pending) { consumeAction() }
-        .onAppear { consumeAction() }
+        .onAppear {
+            store.fallbackSettings = settings
+            consumeAction()
+        }
+        .sheet(item: $store.composeRequest) { request in
+            MessageComposeView(request: request)
+                .ignoresSafeArea()
+        }
         .overlay(HeartBurst(trigger: heartBurst))
         .environment(\.chatTheme, chatTheme)
         .sheet(item: $editingMessage) { msg in
@@ -355,11 +362,11 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 26) {
-                    ForEach(conv.messages) { msg in
+                    ForEach(conv.messages.filter { !$0.isHidden }) { msg in
                         MessageView(
                             message: msg,
                             isStreaming: store.streamingMessageID == msg.id,
-                            isLast: msg.id == conv.messages.last?.id,
+                            isLast: msg.id == conv.messages.last(where: { !$0.isHidden })?.id,
                             canAct: !store.isStreaming,
                             onRegenerate: {
                                 haptic()

@@ -6,6 +6,11 @@ struct MaliApp: App {
     @StateObject private var settings = AppSettings()
     @StateObject private var store = ChatStore()
 
+    init() {
+        // Show Clay's alarms and timers even while the app is open.
+        AgentNotifications.shared.install()
+    }
+
     var body: some Scene {
         WindowGroup {
             AppContainer()

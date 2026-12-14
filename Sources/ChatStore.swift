@@ -135,6 +135,12 @@ final class ChatStore: ObservableObject {
     @Published var incognitoMode = false
 
     private var streamTask: Task<Void, Never>?
+    /// Agent: a message or e-mail waiting for the user to send.
+    @Published var composeRequest: ComposeRequest?
+    /// Agent: messages whose actions are running right now.
+    @Published private(set) var runningActionMessages: Set<UUID> = []
+    /// Agent: lookup → answer rounds in a row, so a confused model can't loop forever.
+    private var agentRounds: [UUID: Int] = [:]
 
     private static var documents: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -405,6 +411,110 @@ final class ChatStore: ObservableObject {
         save()
     }
 
+    // MARK: - Agent
+
+    private weak var agentSettings: AppSettings?
+
+    private func settings_agentEnabled() -> Bool { (agentSettings ?? fallbackSettings)?.agentEnabled ?? false }
+
+    func isRunningActions(_ messageID: UUID) -> Bool { runningActionMessages.contains(messageID) }
+
+    /// Tells the model how its earlier actions went, so it doesn't repeat or misreport them.
+    private static func withActionResults(_ m: ChatMessage) -> ChatMessage {
+        guard m.role == .assistant, !m.actionResults.isEmpty else { return m }
+        var copy = m
+        let notes = m.actionResults.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }.compactMap { key -> String? in
+            guard let r = m.actionResults[key] else { return nil }
+            let state = r.undone ? "undone by the user" : (r.status == .done ? "done" : (r.status == .ready ? "waiting for the user to tap" : "failed"))
+            return "action #\(key): \(state)" + (r.detail.isEmpty ? "" : " (\(r.detail))")
+        }
+        copy.text += "\n\n[Clay app: \(notes.joined(separator: "; "))]"
+        return copy
+    }
+
+    private func locate(_ messageID: UUID) -> (conv: Int, msg: Int)? {
+        for (ci, c) in conversations.enumerated() {
+            if let mi = c.messages.firstIndex(where: { $0.id == messageID }) { return (ci, mi) }
+        }
+        return nil
+    }
+
+    private func setResult(_ result: AgentResult, messageID: UUID, index: Int) {
+        guard let loc = locate(messageID) else { return }
+        conversations[loc.conv].messages[loc.msg].actionResults[String(index)] = result
+    }
+
+    /// Runs the actions in a reply that just finished, then hands any lookup results back to the AI.
+    private func runAgentActions(conversationID: UUID, messageID: UUID) {
+        guard let settings = agentSettings ?? fallbackSettings, let loc = locate(messageID) else { return }
+        let message = conversations[loc.conv].messages[loc.msg]
+        guard message.role == .assistant, !message.isError else { return }
+        let actions = ArtifactParser.actions(in: message.text)
+            .filter { $0.isComplete && message.actionResults[String($0.index)] == nil }
+        guard !actions.isEmpty else { return }
+
+        runningActionMessages.insert(messageID)
+        Task { @MainActor in
+            var reports: [String] = []
+            var opened = false
+            var anyDone = false
+            for action in actions {
+                let allowOpen = settings.agentAutoOpen && !opened
+                let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: allowOpen)
+                if outcome.opened { opened = true }
+                if outcome.result.status == .done && !action.kind.isRead { anyDone = true }
+                if let compose = outcome.compose { self.composeRequest = compose }
+                self.setResult(outcome.result, messageID: messageID, index: action.index)
+                if action.kind.isRead, let report = outcome.report {
+                    reports.append("Result of action #\(action.index) (\(action.type)):\n\(report)")
+                }
+            }
+            self.runningActionMessages.remove(messageID)
+            if anyDone { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            self.save()
+
+            // Lookups: give the results to the AI so it can answer (at most 3 rounds in a row).
+            let rounds = self.agentRounds[conversationID, default: 0]
+            guard !reports.isEmpty, rounds < 3, !self.isStreaming, let ci = self.index(of: conversationID) else { return }
+            self.agentRounds[conversationID] = rounds + 1
+            var hidden = ChatMessage(role: .user, text: AgentPrompt.resultsMessage(reports))
+            hidden.isHidden = true
+            self.conversations[ci].messages.append(hidden)
+            self.save()
+            self.startStreaming(conversationID: conversationID, settings: settings, generateTitle: false)
+        }
+    }
+
+    /// The user tapped a button on an action card (open, retry, run).
+    @MainActor
+    func performAction(messageID: UUID, index: Int) async {
+        guard let settings = agentSettings ?? fallbackSettings,
+              let loc = locate(messageID),
+              let action = ArtifactParser.actions(in: conversations[loc.conv].messages[loc.msg].text)
+                .first(where: { $0.index == index }) else { return }
+        let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: true)
+        if let compose = outcome.compose { composeRequest = compose }
+        setResult(outcome.result, messageID: messageID, index: index)
+        save()
+    }
+
+    func undoAction(messageID: UUID, index: Int) {
+        guard let loc = locate(messageID) else { return }
+        let message = conversations[loc.conv].messages[loc.msg]
+        guard var result = message.actionResults[String(index)], let undoID = result.undoID,
+              let action = ArtifactParser.actions(in: message.text).first(where: { $0.index == index }) else { return }
+        Task { @MainActor in
+            if AgentExecutor.shared.undo(action.kind, id: undoID) {
+                result.undone = true
+                self.setResult(result, messageID: messageID, index: index)
+                self.save()
+            }
+        }
+    }
+
+    /// Set by the app so cards on old messages can still run actions.
+    weak var fallbackSettings: AppSettings?
+
     // MARK: - Live voice
 
     /// Memory, project and the recent chat, so a voice call picks up where the chat left off.
@@ -481,6 +591,7 @@ final class ChatStore: ObservableObject {
         guard let i = index(of: convID) else { return }
 
         let isFirst = conversations[i].messages.isEmpty
+        agentRounds[convID] = 0
         var userMessage = ChatMessage(role: .user, text: trimmed, images: images, files: files)
         userMessage.skillID = skillID
         conversations[i].messages.append(userMessage)
@@ -542,7 +653,8 @@ final class ChatStore: ObservableObject {
 
     private func startStreaming(conversationID: UUID, settings: AppSettings, generateTitle: Bool, previousVariants: [String] = []) {
         guard let i = index(of: conversationID) else { return }
-        var history = conversations[i].messages.filter { !$0.isError }
+        agentSettings = settings
+        var history = conversations[i].messages.filter { !$0.isError }.map(Self.withActionResults)
         let project = self.project(conversations[i].projectID)
         let route = settings.route(for: history)
         let model = route.primary
@@ -721,6 +833,10 @@ final class ChatStore: ObservableObject {
         streamingMessageID = nil
         streamTask = nil
         save()
+
+        if error == nil, settings_agentEnabled() {
+            runAgentActions(conversationID: conversationID, messageID: messageID)
+        }
     }
 
     private func makeTitle(conversationID: UUID, request: ChatRequest) {

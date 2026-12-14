@@ -89,6 +89,11 @@ final class AppSettings: ObservableObject {
     /// Voice mode uses Gemini Live (natural voice, interruptible) when a Gemini key is set.
     @Published var liveVoice: Bool { didSet { defaults.set(liveVoice, forKey: "liveVoice") } }
     @Published var liveVoiceName: String { didSet { defaults.set(liveVoiceName, forKey: "liveVoiceName") } }
+    /// Agent: lets the AI add events, open apps, navigate, call, message and run Shortcuts.
+    @Published var agentEnabled: Bool { didSet { defaults.set(agentEnabled, forKey: "agentEnabled") } }
+    @Published var agentAutoOpen: Bool { didSet { defaults.set(agentAutoOpen, forKey: "agentAutoOpen") } }
+    @Published var mapsApp: String { didSet { defaults.set(mapsApp, forKey: "mapsApp") } }
+    @Published var agentShortcuts: [String] { didSet { defaults.set(agentShortcuts, forKey: "agentShortcuts") } }
 
     init() {
         anthropicKey = Keychain.get("anthropicKey")
@@ -123,6 +128,10 @@ final class AppSettings: ObservableObject {
         artifactsEnabled = defaults.object(forKey: "artifactsEnabled") as? Bool ?? true
         liveVoice = defaults.object(forKey: "liveVoice") as? Bool ?? true
         liveVoiceName = defaults.string(forKey: "liveVoiceName") ?? "Kore"
+        agentEnabled = defaults.object(forKey: "agentEnabled") as? Bool ?? true
+        agentAutoOpen = defaults.object(forKey: "agentAutoOpen") as? Bool ?? true
+        mapsApp = defaults.string(forKey: "mapsApp") ?? "google"
+        agentShortcuts = defaults.stringArray(forKey: "agentShortcuts") ?? []
         inlineVisualsEnabled = defaults.object(forKey: "inlineVisualsEnabled") as? Bool ?? true
         skillsAuto = defaults.object(forKey: "skillsAuto") as? Bool ?? true
         language = L10n.language
@@ -163,6 +172,7 @@ final class AppSettings: ObservableObject {
         if artifactsEnabled { parts.append(ArtifactParser.systemInstructions) }
         if inlineVisualsEnabled { parts.append(ArtifactParser.visualInstructions) }
         if fileCreationEnabled { parts.append(ArtifactParser.fileInstructions) }
+        if agentEnabled { parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp)) }
         return parts.joined(separator: "\n\n")
     }
 

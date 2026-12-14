@@ -535,6 +535,16 @@ struct CapabilitiesSettings: View {
                     SettingLabel(title: tr("ความจำ"), detail: tr("ให้ AI จำเรื่องสำคัญจากแชตก่อนๆ"), icon: "brain.head.profile")
                 }
             }
+
+            Section {
+                NavigationLink {
+                    AgentSettingsView()
+                } label: {
+                    SettingLabel(title: "Agent",
+                                 detail: settings.agentEnabled ? tr("เปิดอยู่ · ปฏิทิน แผนที่ แอป ข้อความ คำสั่งลัด") : tr("ปิดอยู่"),
+                                 icon: "wand.and.stars")
+                }
+            }
         }
     }
 }
