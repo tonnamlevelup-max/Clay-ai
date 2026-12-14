@@ -271,6 +271,13 @@ struct CodeBlockView: View {
     let code: String
     @State private var copied = false
     @State private var showPreview = false
+    @State private var showRunner = false
+
+    /// Python and JavaScript can run right here on the phone.
+    private var runnable: CodeLanguage? {
+        guard let lang = CodeLanguage(tag: language), lang != .html else { return nil }
+        return lang
+    }
 
     private var canPreview: Bool {
         let lang = language.lowercased()
@@ -286,6 +293,17 @@ struct CodeBlockView: View {
                     .font(.caption2.monospaced())
                     .foregroundStyle(Theme.textTertiary)
                 Spacer()
+                if runnable != nil {
+                    Button {
+                        showRunner = true
+                    } label: {
+                        Label(tr("รัน"), systemImage: "play.fill")
+                            .font(.caption)
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 10)
+                }
                 if canPreview {
                     Button {
                         showPreview = true
@@ -326,6 +344,9 @@ struct CodeBlockView: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
         .sheet(isPresented: $showPreview) {
             PreviewSheet(code: code, language: language)
+        }
+        .sheet(isPresented: $showRunner) {
+            CodePlaygroundView(initialCode: code, initialLanguage: runnable, isSheet: true)
         }
     }
 }

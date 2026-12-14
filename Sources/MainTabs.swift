@@ -229,43 +229,9 @@ struct ProjectsTabView: View {
 
 struct CodeTabView: View {
     var openSidebar: () -> Void
-    @State private var appeared = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            TabHeader(title: "Code", openSidebar: openSidebar) {
-                EmptyView()
-            }
-            Spacer()
-            VStack(spacing: 14) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 30, weight: .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 72, height: 72)
-                    .background(Theme.composer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .scaleEffect(appeared ? 1 : 0.85)
-                    .opacity(appeared ? 1 : 0)
-                Text(tr("เร็วๆ นี้"))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .overlay(Capsule().stroke(Theme.accent.opacity(0.5), lineWidth: Theme.hairline))
-                Text(tr("เขียนและรันโค้ดกับ Clay"))
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(tr("พื้นที่สำหรับเขียนโปรเจกต์โค้ดแบบจริงจัง\nกำลังพัฒนาอยู่ อดใจรออีกนิดนะ"))
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .offset(y: appeared ? 0 : 10)
-            Spacer()
-            Spacer()
-        }
-        .onAppear {
-            withAnimation(Theme.spring) { appeared = true }
-        }
+        CodePlaygroundView(openSidebar: openSidebar)
     }
 }
 

@@ -538,6 +538,14 @@ struct CapabilitiesSettings: View {
 
             Section {
                 NavigationLink {
+                    ConnectorsView()
+                } label: {
+                    SettingLabel(title: "Connectors",
+                                 detail: ConnectorManager.snapshot.isEmpty ? tr("เชื่อมต่อ Notion, GitHub, Home Assistant และอื่นๆ")
+                                     : ConnectorManager.snapshot.map(\.name).joined(separator: ", "),
+                                 icon: "puzzlepiece.extension")
+                }
+                NavigationLink {
                     AgentSettingsView()
                 } label: {
                     SettingLabel(title: "Agent",

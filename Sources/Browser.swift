@@ -119,6 +119,16 @@ final class BrowserAgent: NSObject, ObservableObject {
         if isRunning {
             return RunResult(ok: false, summary: tr("เบราว์เซอร์กำลังทำงานอื่นอยู่"), steps: [])
         }
+        LiveActivityManager.shared.browserStarted(task: task)
+        let result = await runTask(task: task, startURL: startURL, key: key, settings: settings)
+        LiveActivityManager.shared.browserFinished(ok: result.ok, summary: result.ok ? result.summary : (result.summary.isEmpty ? tr("ทำไม่สำเร็จ") : result.summary))
+        return result
+    }
+
+    private func runTask(task: String, startURL: String?, key: String, settings: AppSettings) async -> RunResult {
+        if isRunning {
+            return RunResult(ok: false, summary: tr("เบราว์เซอร์กำลังทำงานอื่นอยู่"), steps: [])
+        }
         isRunning = true
         cancelled = false
         steps = []
@@ -303,10 +313,14 @@ final class BrowserAgent: NSObject, ObservableObject {
 
     private func addStep(_ icon: String, _ text: String) {
         withAnimation(Theme.quick) { steps.append(BrowserStep(icon: icon, text: text)) }
+        LiveActivityManager.shared.browserProgress(step: steps.count, text: text)
     }
 
     private func askUser(_ h: Handoff) async -> Bool {
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        switch h {
+        case .help(let m), .confirm(let m): LiveActivityManager.shared.browserNeedsYou(m)
+        }
         status = tr("รอคุณอยู่…")
         withAnimation(Theme.spring) {
             isPanelVisible = true

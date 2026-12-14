@@ -17,7 +17,7 @@ final class AppActions: ObservableObject {
     func handle(_ url: URL) {
         guard url.scheme?.lowercased() == "clay" else { return }
         switch (url.host ?? "").lowercased() {
-        case "back":
+        case "back", "oauth":
             // Returning from a shortcut Clay ran: stay where we are.
             return
         case "voice":

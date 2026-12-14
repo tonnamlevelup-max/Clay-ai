@@ -46,10 +46,12 @@ enum AgentKind: String, CaseIterable {
     case shortcut
     case browser
     case chatsSearch = "chats.search"
+    case mcp
+    case codeRun = "code.run"
     case unknown
 
     /// Looks something up; the result goes back to the AI, which then answers.
-    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind || self == .browser || self == .chatsSearch }
+    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind || self == .browser || self == .chatsSearch || self == .mcp || self == .codeRun }
     /// Leaves Clay for another app (or a send sheet).
     var opensApp: Bool { [.maps, .open, .call, .message, .shortcut].contains(self) }
     var canUndo: Bool { [.calendarCreate, .reminderCreate, .alarm, .timer].contains(self) }
@@ -68,6 +70,8 @@ enum AgentKind: String, CaseIterable {
         case .shortcut: return "square.stack.3d.up"
         case .browser: return "globe"
         case .chatsSearch: return "text.magnifyingglass"
+        case .mcp: return "puzzlepiece.extension"
+        case .codeRun: return "chevron.left.forwardslash.chevron.right"
         case .unknown: return "questionmark.circle"
         }
     }
@@ -88,6 +92,8 @@ enum AgentKind: String, CaseIterable {
         case .shortcut: return tr("คำสั่งลัด")
         case .browser: return tr("ใช้เบราว์เซอร์")
         case .chatsSearch: return tr("ค้นแชตเก่า")
+        case .mcp: return "Connector"
+        case .codeRun: return tr("รันโค้ด")
         case .unknown: return tr("คำสั่ง")
         }
     }
@@ -105,9 +111,11 @@ struct AgentResult: Codable, Hashable {
     var needsSettings: Bool = false
     /// Browser tasks: what the AI did, step by step.
     var steps: [BrowserStep] = []
+    /// Code runs: charts the code drew.
+    var images: [ImageAttachment] = []
 
     enum CodingKeys: String, CodingKey {
-        case status, detail, undoID, undone, needsSettings, steps
+        case status, detail, undoID, undone, needsSettings, steps, images
     }
 }
 
@@ -120,6 +128,7 @@ extension AgentResult {
         undone = try c.decodeIfPresent(Bool.self, forKey: .undone) ?? false
         needsSettings = try c.decodeIfPresent(Bool.self, forKey: .needsSettings) ?? false
         steps = (try? c.decodeIfPresent([BrowserStep].self, forKey: .steps)) ?? []
+        images = (try? c.decodeIfPresent([ImageAttachment].self, forKey: .images)) ?? []
     }
 }
 
@@ -146,6 +155,7 @@ enum AgentPrompt {
         - calendar.read from="YYYY-MM-DD" to="YYYY-MM-DD" — events in that range (inclusive).
         - reminder.read — the user's open reminders.
         - contacts.find name="…" — phone numbers and e-mails of matching contacts.
+        - code.run language="python|javascript" — body = the code. Runs on the user's phone (Python via Pyodide with numpy, pandas, matplotlib; no internet or files) and you get the output; matplotlib charts are shown to the user. Use it for exact calculations, data analysis, simulations and charts from data. print() the results you need.
         - chats.search query="…" — searches the user's past Clay chats (titles and messages) and returns matching excerpts. Use it when the user refers to something from an earlier chat ("what did we decide about…", "ที่เคยคุยเรื่อง…"). Use short keywords in the language the chat was likely in.
 
         \(browser ? browserLine : "")
@@ -287,8 +297,10 @@ final class AgentExecutor {
 
     // MARK: Run
 
-    func run(_ action: AgentAction, settings: AppSettings, allowOpen: Bool, key: String = "") async -> Outcome {
+    func run(_ action: AgentAction, settings: AppSettings, allowOpen: Bool, key: String = "", confirmed: Bool = false) async -> Outcome {
         switch action.kind {
+        case .mcp: return await mcp(action, confirmed: confirmed)
+        case .codeRun: return await runCode(action)
         case .browser: return await browser(action, settings: settings, key: key)
         case .chatsSearch:
             guard let query = action.attr("query") ?? action.trimmedBody else { return failed(tr("ไม่มีคำค้นหา")) }
@@ -322,9 +334,63 @@ final class AgentExecutor {
             return (try? events.remove(reminder, commit: true)) != nil
         case .alarm, .timer:
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+            LiveActivityManager.shared.endTimer(id: id)
             return true
         default:
             return false
+        }
+    }
+
+    // MARK: Code
+
+    private func runCode(_ a: AgentAction) async -> Outcome {
+        guard let code = a.trimmedBody else { return failed(tr("ไม่มีโค้ดให้รัน")) }
+        let language = CodeLanguage(tag: a.attr("language") ?? "python") ?? .python
+        let r = await CodeRunner.shared.run(code, language: language)
+        let detail: String
+        if let e = r.error {
+            let last = e.split(separator: "\n").last.map(String.init) ?? e
+            detail = String(last.prefix(150))
+        } else {
+            detail = language.label + String(format: " · %.1fs", r.duration)
+        }
+        var result = AgentResult(status: r.error == nil ? .done : .failed, detail: detail)
+        result.images = r.images.compactMap { $0.pngData().flatMap { ImageStore.save(imageData: $0) } }
+        return Outcome(result: result, report: "\(language.label) run:\n" + r.report)
+    }
+
+    // MARK: Connectors (MCP)
+
+    private func mcp(_ a: AgentAction, confirmed: Bool) async -> Outcome {
+        let manager = ConnectorManager.shared
+        guard let serverName = a.attr("server"), let connector = manager.connector(named: serverName) else {
+            return failed(trf("ยังไม่ได้เชื่อมต่อ %@", a.attr("server") ?? "?"))
+        }
+        guard let toolName = a.attr("tool") else { return failed(tr("ไม่ได้ระบุเครื่องมือ")) }
+        var arguments: [String: Any] = [:]
+        if let body = a.trimmedBody {
+            guard let data = body.data(using: .utf8),
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                return failed(tr("ข้อมูลที่ส่งให้เครื่องมือไม่ใช่ JSON ที่ถูกต้อง"))
+            }
+            arguments = obj
+        }
+        let tool = connector.tools.first { $0.name == toolName }
+        let label = "\(connector.name) · \(toolName)"
+        // Tools that may change data wait for a tap, unless the user turned that off.
+        if !confirmed && connector.askBeforeChanges && !(tool?.readOnly ?? false) {
+            return Outcome(result: AgentResult(status: .ready, detail: label + " · " + tr("รอคุณกดอนุญาต")),
+                           report: nil)
+        }
+        do {
+            let output = try await manager.callTool(connector, tool: toolName, arguments: arguments)
+            let trimmed = output.text.count > 8000 ? String(output.text.prefix(8000)) + "\n…(truncated)" : output.text
+            let report = "\(label) result" + (output.isError ? " (error)" : "") + ":\n" + (trimmed.isEmpty ? "(empty)" : trimmed)
+            return Outcome(result: AgentResult(status: output.isError ? .failed : .done,
+                                               detail: output.isError ? String(output.text.prefix(150)) : label),
+                           report: report)
+        } catch {
+            return failed("\(label): \(error.localizedDescription)")
         }
     }
 
@@ -599,6 +665,7 @@ final class AgentExecutor {
         guard let id = await schedule(title: "⏰ " + label, body: AgentDates.display(when.date), trigger: trigger) else {
             return failed(tr("ตั้งปลุกไม่สำเร็จ"))
         }
+        LiveActivityManager.shared.startTimer(id: id, title: label, end: when.date, isAlarm: true)
         return Outcome(result: AgentResult(status: .done, detail: "\(label) · " + AgentDates.display(when.date), undoID: id))
     }
 
@@ -617,6 +684,7 @@ final class AgentExecutor {
             return failed(tr("ตั้งเวลาไม่สำเร็จ"))
         }
         let end = Date().addingTimeInterval(seconds)
+        LiveActivityManager.shared.startTimer(id: id, title: label, end: end, isAlarm: false)
         return Outcome(result: AgentResult(status: .done, detail: "\(Self.duration(seconds)) · " + trf("ถึง %@", AgentDates.displayTime(end)), undoID: id))
     }
 
@@ -957,6 +1025,7 @@ struct AgentActionCard: View {
         case .message:
             return [action.attr("to"), action.trimmedBody].compactMap { $0 }.joined(separator: " · ")
         case .shortcut: return action.attr("name") ?? ""
+        case .mcp: return [action.attr("server"), action.attr("tool")].compactMap { $0 }.joined(separator: " · ")
         case .alarm: return [action.attr("label"), action.attr("time")].compactMap { $0 }.joined(separator: " · ")
         case .timer: return action.attr("label") ?? ""
         case .contactsFind: return action.attr("name") ?? ""
@@ -984,6 +1053,26 @@ struct AgentActionCard: View {
     }
 
     private var standardCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            standardRow
+            if let images = result?.images, !images.isEmpty {
+                ForEach(images) { att in
+                    if let img = ImageStore.image(for: att) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.composer))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.composerBorder, lineWidth: 0.5))
+        .animation(Theme.quick, value: result)
+    }
+
+    private var standardRow: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: kind.icon)
                 .font(.system(size: 16, weight: .medium))
@@ -1013,10 +1102,6 @@ struct AgentActionCard: View {
             Spacer(minLength: 4)
             trailing
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.composer))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.composerBorder, lineWidth: 0.5))
-        .animation(Theme.quick, value: result)
     }
 
     @ViewBuilder
@@ -1031,7 +1116,8 @@ struct AgentActionCard: View {
             } else if r.status == .failed {
                 pill(tr("ลองใหม่")) { perform() }
             } else if r.status == .ready || (r.status == .done && kind.opensApp) {
-                pill(r.status == .ready ? tr("เปิด") : tr("เปิดอีกครั้ง"), primary: r.status == .ready) { perform() }
+                pill(r.status == .ready ? (kind == .mcp ? tr("อนุญาต") : tr("เปิด")) : tr("เปิดอีกครั้ง"),
+                     primary: r.status == .ready) { perform() }
             } else if kind.canUndo && r.undoID != nil && !r.undone {
                 pill(tr("เลิกทำ")) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1072,6 +1158,7 @@ struct AgentSettingsView: View {
     @State private var newShortcut = ""
     @State private var statuses: [String: String] = [:]
     @State private var cleared = false
+    @AppStorage("liveActivitiesEnabled") private var liveActivities = true
 
     var body: some View {
         SettingsPage(title: "Agent") {
@@ -1085,6 +1172,9 @@ struct AgentSettingsView: View {
                     }
                     Toggle(isOn: $settings.browserEnabled) {
                         SettingLabel(title: tr("เบราว์เซอร์"), detail: tr("ให้ AI ใช้เว็บไซต์แทนคุณ: ค้นหา กด อ่าน และกรอกฟอร์ม (ใช้โควตามากกว่าปกติ)"), icon: "globe")
+                    }
+                    Toggle(isOn: $liveActivities) {
+                        SettingLabel(title: "Live Activities", detail: tr("แสดงการจับเวลา งานในเบราว์เซอร์ และคำตอบที่ยังพิมพ์ไม่เสร็จ บนหน้าล็อกและ Dynamic Island"), icon: "platter.filled.top.iphone")
                     }
                     Toggle(isOn: $settings.locationEnabled) {
                         SettingLabel(title: tr("ใช้ตำแหน่งของคุณ"), detail: tr("ตอบคำถาม \"แถวนี้\" อากาศ และเส้นทางได้ตรงที่ที่คุณอยู่ ขอตำแหน่งเฉพาะตอนที่คำถามต้องใช้"), icon: "location")

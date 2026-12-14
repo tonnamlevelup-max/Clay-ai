@@ -1,3 +1,4 @@
+import Compression
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -97,6 +98,43 @@ enum BuiltInSkills {
 // MARK: - SKILL.md import
 
 enum SkillImporter {
+    /// A SKILL.md or other text file, a .skill / .zip package, or a skill folder.
+    static func load(from url: URL) -> Skill? {
+        var isDir: ObjCBool = false
+        _ = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+
+        if isDir.boolValue {
+            guard let file = findSkillFile(in: url), let text = readText(file) else { return nil }
+            return parse(text, fileName: url.lastPathComponent)
+        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        // Zip packages start with "PK".
+        if data.count > 4 && data[data.startIndex] == 0x50 && data[data.startIndex + 1] == 0x4B {
+            guard let (name, text) = MiniZip.skillFile(in: data) else { return nil }
+            let folder = (name as NSString).deletingLastPathComponent
+            let label = folder.isEmpty ? (url.lastPathComponent as NSString).deletingPathExtension : (folder as NSString).lastPathComponent
+            return parse(text, fileName: label)
+        }
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else { return nil }
+        return parse(text, fileName: url.lastPathComponent)
+    }
+
+    private static func readText(_ url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16)
+    }
+
+    /// SKILL.md anywhere inside the folder, otherwise the first .md file.
+    private static func findSkillFile(in folder: URL) -> URL? {
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil) else { return nil }
+        var firstMarkdown: URL?
+        for case let file as URL in walker {
+            if file.lastPathComponent.lowercased() == "skill.md" { return file }
+            if firstMarkdown == nil && file.pathExtension.lowercased() == "md" { firstMarkdown = file }
+        }
+        return firstMarkdown
+    }
+
     /// Parses a SKILL.md (YAML front matter with name/description, then Markdown instructions).
     static func parse(_ text: String, fileName: String) -> Skill {
         var name = (fileName as NSString).deletingPathExtension
@@ -432,18 +470,23 @@ struct SkillsSettings: View {
                 .preferredColorScheme(settings.appearance.colorScheme)
         }
         .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: [.plainText, .text, UTType(filenameExtension: "md") ?? .plainText],
+                      // Any file or folder: .md files often have no proper type on iOS, which greyed out "Open".
+                      allowedContentTypes: [.item, .folder],
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
+                var failed: [String] = []
                 for url in urls {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    if let text = try? String(contentsOf: url, encoding: .utf8) {
-                        store.addSkill(SkillImporter.parse(text, fileName: url.lastPathComponent))
+                    if let skill = SkillImporter.load(from: url) {
+                        store.addSkill(skill)
                     } else {
-                        importError = trf("อ่านไฟล์ %@ ไม่ได้", url.lastPathComponent)
+                        failed.append(url.lastPathComponent)
                     }
+                }
+                if !failed.isEmpty {
+                    importError = trf("อ่านไฟล์ %@ ไม่ได้", failed.joined(separator: ", ")) + "\n" + tr("รองรับไฟล์ SKILL.md / .md / .txt, ไฟล์ .skill หรือ .zip ที่มี SKILL.md และโฟลเดอร์ Skill")
                 }
             case .failure(let error):
                 importError = error.localizedDescription
@@ -562,7 +605,7 @@ struct SkillEditorView: View {
                 }
             }
             .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: [.plainText, .text, .sourceCode, .json, .commaSeparatedText],
+                          allowedContentTypes: [.item],
                           allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result {
                     for url in urls {
@@ -624,6 +667,89 @@ struct SkillEditorView: View {
                 errorText = error.localizedDescription
             }
             generating = false
+        }
+    }
+}
+
+
+// MARK: - Reading .skill / .zip packages
+
+/// Just enough of the zip format to pull SKILL.md out of a package (stored or deflated entries).
+enum MiniZip {
+    static func skillFile(in data: Data) -> (name: String, text: String)? {
+        let bytes = [UInt8](data)
+        guard let entries = centralDirectory(bytes) else { return nil }
+        let candidates = entries.filter { !$0.name.hasSuffix("/") && !$0.name.contains("__MACOSX") }
+        let pick = candidates.first { ($0.name as NSString).lastPathComponent.lowercased() == "skill.md" }
+            ?? candidates.first { $0.name.lowercased().hasSuffix(".md") }
+        guard let entry = pick, let content = extract(entry, from: bytes),
+              let text = String(data: content, encoding: .utf8) else { return nil }
+        return (entry.name, text)
+    }
+
+    private struct Entry {
+        let name: String
+        let method: Int
+        let compressedSize: Int
+        let size: Int
+        let localOffset: Int
+    }
+
+    private static func u16(_ b: [UInt8], _ i: Int) -> Int { Int(b[i]) | Int(b[i + 1]) << 8 }
+    private static func u32(_ b: [UInt8], _ i: Int) -> Int { u16(b, i) | u16(b, i + 2) << 16 }
+
+    private static func centralDirectory(_ b: [UInt8]) -> [Entry]? {
+        // End-of-central-directory record: signature 0x06054b50, searched from the end.
+        guard b.count >= 22 else { return nil }
+        var eocd = -1
+        var i = b.count - 22
+        while i >= max(0, b.count - 65_557) {
+            if b[i] == 0x50 && b[i + 1] == 0x4B && b[i + 2] == 0x05 && b[i + 3] == 0x06 { eocd = i; break }
+            i -= 1
+        }
+        guard eocd >= 0 else { return nil }
+        let count = u16(b, eocd + 10)
+        var p = u32(b, eocd + 16)
+        var entries: [Entry] = []
+        for _ in 0..<count {
+            guard p + 46 <= b.count, u32(b, p) == 0x02014b50 else { break }
+            let method = u16(b, p + 10)
+            let csize = u32(b, p + 20)
+            let size = u32(b, p + 24)
+            let nameLen = u16(b, p + 28)
+            let extraLen = u16(b, p + 30)
+            let commentLen = u16(b, p + 32)
+            let offset = u32(b, p + 42)
+            guard p + 46 + nameLen <= b.count else { break }
+            let name = String(decoding: b[(p + 46)..<(p + 46 + nameLen)], as: UTF8.self)
+            entries.append(Entry(name: name, method: method, compressedSize: csize, size: size, localOffset: offset))
+            p += 46 + nameLen + extraLen + commentLen
+        }
+        return entries
+    }
+
+    private static func extract(_ e: Entry, from b: [UInt8]) -> Data? {
+        let h = e.localOffset
+        guard h + 30 <= b.count, u32(b, h) == 0x04034b50 else { return nil }
+        let start = h + 30 + u16(b, h + 26) + u16(b, h + 28)
+        guard start + e.compressedSize <= b.count else { return nil }
+        let raw = Array(b[start..<(start + e.compressedSize)])
+        if raw.isEmpty { return Data() }
+        switch e.method {
+        case 0:
+            return Data(raw)
+        case 8:
+            // Raw DEFLATE: Apple's COMPRESSION_ZLIB decoder reads exactly this (no zlib header).
+            let capacity = max(e.size, 1)
+            var out = [UInt8](repeating: 0, count: capacity)
+            let written = raw.withUnsafeBufferPointer { src in
+                out.withUnsafeMutableBufferPointer { dst in
+                    compression_decode_buffer(dst.baseAddress!, capacity, src.baseAddress!, raw.count, nil, COMPRESSION_ZLIB)
+                }
+            }
+            return written > 0 ? Data(out.prefix(written)) : nil
+        default:
+            return nil
         }
     }
 }

@@ -494,10 +494,21 @@ final class ChatStore: ObservableObject {
               let action = ArtifactParser.actions(in: conversations[loc.conv].messages[loc.msg].text)
                 .first(where: { $0.index == index }) else { return }
         let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: true,
-                                                     key: "\(messageID.uuidString)#\(index)")
+                                                     key: "\(messageID.uuidString)#\(index)", confirmed: true)
         if let compose = outcome.compose { composeRequest = compose }
         setResult(outcome.result, messageID: messageID, index: index)
         save()
+
+        // A lookup or connector result the user just allowed: hand it to the AI so it can continue.
+        if action.kind.isRead, let report = outcome.report, !isStreaming,
+           let loc2 = locate(messageID), loc2.msg == conversations[loc2.conv].messages.count - 1 {
+            let conversationID = conversations[loc2.conv].id
+            var hidden = ChatMessage(role: .user, text: AgentPrompt.resultsMessage(["Result of action #\(index) (\(action.type)):\n\(report)"]))
+            hidden.isHidden = true
+            conversations[loc2.conv].messages.append(hidden)
+            save()
+            startStreaming(conversationID: conversationID, settings: settings, generateTitle: false)
+        }
     }
 
     func undoAction(messageID: UUID, index: Int) {
@@ -841,6 +852,11 @@ final class ChatStore: ObservableObject {
     }
 
     private func finishStreaming(conversationID: UUID, messageID: UUID, error: Error?) {
+        if let loc = locate(messageID) {
+            let text = conversations[loc.conv].messages[loc.msg].text
+            let failed = error != nil
+            Task { @MainActor in LiveActivityManager.shared.replyFinished(text: text, failed: failed) }
+        }
         var cancelled = false
         if let error = error {
             if error is CancellationError { cancelled = true }

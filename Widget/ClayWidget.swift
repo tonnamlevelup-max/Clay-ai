@@ -19,7 +19,7 @@ struct ClayProvider: TimelineProvider {
     }
 }
 
-private enum WidgetColors {
+enum WidgetColors {
     static let accent = Color(red: 0.79, green: 0.39, blue: 0.26)
     static let accentDeep = Color(red: 0.69, green: 0.31, blue: 0.18)
     static let cream = Color(red: 0.98, green: 0.96, blue: 0.93)
@@ -122,5 +122,6 @@ struct ClayWidget: Widget {
 struct ClayWidgetBundle: WidgetBundle {
     var body: some Widget {
         ClayWidget()
+        ClayLiveActivity()
     }
 }

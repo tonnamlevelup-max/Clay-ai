@@ -26,6 +26,7 @@ struct MaliApp: App {
 /// Chooses between onboarding, the lock screen and the main app.
 struct AppContainer: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var store: ChatStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var locked = true
     @State private var showSplash = true
@@ -57,6 +58,13 @@ struct AppContainer: View {
         .onChange(of: scenePhase) {
             if scenePhase == .background && settings.appLockEnabled {
                 locked = true
+            }
+            // Live Activities: keep working a little longer in the background and show progress.
+            if scenePhase == .background {
+                LiveActivityManager.shared.appWentToBackground(streaming: store.isStreaming,
+                                                               browsing: BrowserAgent.shared.isRunning)
+            } else if scenePhase == .active {
+                LiveActivityManager.shared.appBecameActive()
             }
         }
         .onChange(of: settings.appLockEnabled) {

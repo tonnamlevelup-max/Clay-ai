@@ -179,6 +179,7 @@ final class AppSettings: ObservableObject {
         if fileCreationEnabled && needs.files { parts.append(ArtifactParser.fileInstructions) }
         if agentEnabled && needs.agent {
             parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp, browser: browserEnabled))
+            if let connectors = ConnectorPrompt.instructions() { parts.append(connectors) }
         }
         let skipped = [
             artifactsEnabled && !needs.artifacts ? "build apps, web pages, documents and code as artifacts" : nil,
@@ -331,6 +332,9 @@ struct PromptNeeds {
         "เว็บ", "เบราว์เซอร์", "browser", "web", "site", "http", ".com", ".co.th", "ราคา", "price", "รอบหนัง", "showtime", "shopee", "lazada",
         "แชทเก่า", "แชตเก่า", "เคยคุย", "เคยถาม", "เคยบอก", "ครั้งก่อน", "past chat", "we talked", "last time", "earlier chat",
         "เบอร์", "รายชื่อ", "contact", "phone",
+        // running code
+        "คำนวณ", "calculate", "รันโค้ด", "run code", "run this", "รันให้", "วิเคราะห์ข้อมูล", "analyze", "จำลอง", "simulate",
+        "python", "javascript", "สุ่ม", "random", "ความน่าจะเป็น", "probability",
     ]
 
     private static let locationWords = [
@@ -358,7 +362,8 @@ struct PromptNeeds {
         let text = lastUser.text.lowercased()
         func has(_ words: [String]) -> Bool { words.contains { text.contains($0) } }
 
-        var n = PromptNeeds(artifacts: has(artifactWords), visuals: has(visualWords), files: has(fileWords), agent: has(agentWords))
+        var n = PromptNeeds(artifacts: has(artifactWords), visuals: has(visualWords), files: has(fileWords),
+                            agent: has(agentWords) || ConnectorPrompt.mentioned(in: text))
         if !lastUser.files.isEmpty { n.files = n.files || has(["แก้", "edit", "สรุป", "summar", "แปลง", "convert"]) ; n.visuals = true }
         n.inherit(from: messages)
         // Short replies ("ok", "ทำเลย", "yes"): keep everything that was in play.
