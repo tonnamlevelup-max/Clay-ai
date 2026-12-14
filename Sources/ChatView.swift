@@ -72,6 +72,7 @@ struct ChatView: View {
                          onVoiceMode: { showVoiceMode = true })
         }
         .background(ChatBackground(theme: chatTheme))
+        .overlay { BrowserPanel() }
         .fullScreenCover(isPresented: $showVoiceMode) {
             VoiceLauncher(onSend: { text, frame in
                 if let frame, let att = ImageStore.save(imageData: frame) {

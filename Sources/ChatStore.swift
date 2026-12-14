@@ -460,7 +460,8 @@ final class ChatStore: ObservableObject {
             var anyDone = false
             for action in actions {
                 let allowOpen = settings.agentAutoOpen && !opened
-                let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: allowOpen)
+                let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: allowOpen,
+                                                             key: "\(messageID.uuidString)#\(action.index)")
                 if outcome.opened { opened = true }
                 if outcome.result.status == .done && !action.kind.isRead { anyDone = true }
                 if let compose = outcome.compose { self.composeRequest = compose }
@@ -492,7 +493,8 @@ final class ChatStore: ObservableObject {
               let loc = locate(messageID),
               let action = ArtifactParser.actions(in: conversations[loc.conv].messages[loc.msg].text)
                 .first(where: { $0.index == index }) else { return }
-        let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: true)
+        let outcome = await AgentExecutor.shared.run(action, settings: settings, allowOpen: true,
+                                                     key: "\(messageID.uuidString)#\(index)")
         if let compose = outcome.compose { composeRequest = compose }
         setResult(outcome.result, messageID: messageID, index: index)
         save()

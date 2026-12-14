@@ -5,6 +5,7 @@ import MessageUI
 import SwiftUI
 import UIKit
 import UserNotifications
+import WebKit
 
 // MARK: - Model
 
@@ -43,10 +44,11 @@ enum AgentKind: String, CaseIterable {
     case call
     case message
     case shortcut
+    case browser
     case unknown
 
     /// Looks something up; the result goes back to the AI, which then answers.
-    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind }
+    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind || self == .browser }
     /// Leaves Clay for another app (or a send sheet).
     var opensApp: Bool { [.maps, .open, .call, .message, .shortcut].contains(self) }
     var canUndo: Bool { [.calendarCreate, .reminderCreate, .alarm, .timer].contains(self) }
@@ -63,6 +65,7 @@ enum AgentKind: String, CaseIterable {
         case .call: return "phone"
         case .message: return "bubble.left.and.text.bubble.right"
         case .shortcut: return "square.stack.3d.up"
+        case .browser: return "globe"
         case .unknown: return "questionmark.circle"
         }
     }
@@ -81,6 +84,7 @@ enum AgentKind: String, CaseIterable {
         case .call: return tr("โทร")
         case .message: return tr("ส่งข้อความ")
         case .shortcut: return tr("คำสั่งลัด")
+        case .browser: return tr("ใช้เบราว์เซอร์")
         case .unknown: return tr("คำสั่ง")
         }
     }
@@ -96,6 +100,24 @@ struct AgentResult: Codable, Hashable {
     var undoID: String? = nil
     var undone: Bool = false
     var needsSettings: Bool = false
+    /// Browser tasks: what the AI did, step by step.
+    var steps: [BrowserStep] = []
+
+    enum CodingKeys: String, CodingKey {
+        case status, detail, undoID, undone, needsSettings, steps
+    }
+}
+
+extension AgentResult {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(status: (try? c.decode(Status.self, forKey: .status)) ?? .failed)
+        detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? ""
+        undoID = try c.decodeIfPresent(String.self, forKey: .undoID)
+        undone = try c.decodeIfPresent(Bool.self, forKey: .undone) ?? false
+        needsSettings = try c.decodeIfPresent(Bool.self, forKey: .needsSettings) ?? false
+        steps = (try? c.decodeIfPresent([BrowserStep].self, forKey: .steps)) ?? []
+    }
 }
 
 /// A message or e-mail for the user to review and send in Clay.
@@ -111,7 +133,7 @@ struct ComposeRequest: Identifiable {
 // MARK: - Prompt
 
 enum AgentPrompt {
-    static func instructions(shortcuts: [String], mapsApp: String) -> String {
+    static func instructions(shortcuts: [String], mapsApp: String, browser: Bool = false) -> String {
         let tz = TimeZone.current.identifier
         var text = """
         Agent actions: you can act on the user's iPhone through the Clay app. When the user asks you to DO something (add an event, set a reminder or alarm, open an app, navigate somewhere, call or message someone, run a shortcut) or asks about their calendar, reminders or contacts, include an action tag in your reply:
@@ -122,6 +144,7 @@ enum AgentPrompt {
         - reminder.read — the user's open reminders.
         - contacts.find name="…" — phone numbers and e-mails of matching contacts.
 
+        \(browser ? browserLine : "")
         Do things:
         - calendar.create title="…" start="YYYY-MM-DDTHH:mm" end="YYYY-MM-DDTHH:mm" location="…" alert="15" — body = notes. For an all-day event give start="YYYY-MM-DD" only. If no end is given it lasts 1 hour. alert = minutes before (optional).
         - reminder.create title="…" due="YYYY-MM-DDTHH:mm" — due is optional; body = notes.
@@ -149,6 +172,11 @@ enum AgentPrompt {
         }
         return text
     }
+
+    static let browserLine = """
+    - browser url="https://… (optional start page)" — body = the task in plain words, e.g. <action type="browser" url="https://www.majorcineplex.com">Find tonight's showtimes for Avatar at the Major branch nearest to Siam Paragon</action>. A browser agent inside Clay does it on real websites (searching, clicking, reading, filling forms) and you get back what it found. Use it when the user asks you to use a website, check something live on a specific site, or do something on the web. It can't use native apps. It pauses for the user at CAPTCHAs, sign-ins and before anything that buys, books or sends. Give one complete task per tag.
+
+    """
 
     /// Hidden follow-up message that hands lookup results back to the AI.
     static func resultsMessage(_ reports: [String]) -> String {
@@ -253,8 +281,9 @@ final class AgentExecutor {
 
     // MARK: Run
 
-    func run(_ action: AgentAction, settings: AppSettings, allowOpen: Bool) async -> Outcome {
+    func run(_ action: AgentAction, settings: AppSettings, allowOpen: Bool, key: String = "") async -> Outcome {
         switch action.kind {
+        case .browser: return await browser(action, settings: settings, key: key)
         case .calendarRead: return await calendarRead(action)
         case .calendarCreate: return await calendarCreate(action)
         case .reminderRead: return await reminderRead()
@@ -286,6 +315,20 @@ final class AgentExecutor {
         default:
             return false
         }
+    }
+
+    // MARK: Browser
+
+    private func browser(_ a: AgentAction, settings: AppSettings, key: String) async -> Outcome {
+        guard settings.browserEnabled else { return failed(tr("เบราว์เซอร์ของ Agent ปิดอยู่ เปิดได้ที่ ตั้งค่า → ความสามารถ → Agent")) }
+        guard let task = a.trimmedBody ?? a.attr("task") else { return failed(tr("ไม่ได้บอกว่าจะให้ทำอะไรในเว็บ")) }
+        let run = await BrowserAgent.shared.run(task: task, startURL: a.attr("url"), key: key, settings: settings)
+        let url = BrowserAgent.shared.webView.url?.absoluteString ?? ""
+        let report = "Browser task: \(task)\nOutcome: \(run.ok ? "finished" : "not finished")\nFinal page: \(url)\nResult:\n\(run.summary)"
+        let detail = run.ok ? trf("เสร็จแล้ว · %@ ขั้น", run.steps.count) : (run.summary.count > 120 ? String(run.summary.prefix(120)) + "…" : run.summary)
+        var result = AgentResult(status: run.ok ? .done : .failed, detail: detail)
+        result.steps = run.steps
+        return Outcome(result: result, report: report)
     }
 
     // MARK: Permissions
@@ -922,6 +965,14 @@ struct AgentActionCard: View {
     }
 
     var body: some View {
+        if kind == .browser {
+            BrowserActionCard(action: action, result: result, messageID: messageID, isStreaming: isStreaming)
+        } else {
+            standardCard
+        }
+    }
+
+    private var standardCard: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: kind.icon)
                 .font(.system(size: 16, weight: .medium))
@@ -1009,6 +1060,7 @@ struct AgentSettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @State private var newShortcut = ""
     @State private var statuses: [String: String] = [:]
+    @State private var cleared = false
 
     var body: some View {
         SettingsPage(title: "Agent") {
@@ -1019,6 +1071,9 @@ struct AgentSettingsView: View {
                 if settings.agentEnabled {
                     Toggle(isOn: $settings.agentAutoOpen) {
                         SettingLabel(title: tr("เปิดแอปให้อัตโนมัติ"), detail: tr("ปิดไว้ถ้าอยากกดปุ่ม \"เปิด\" เองทุกครั้ง"), icon: "arrow.up.forward.app")
+                    }
+                    Toggle(isOn: $settings.browserEnabled) {
+                        SettingLabel(title: tr("เบราว์เซอร์"), detail: tr("ให้ AI ใช้เว็บไซต์แทนคุณ: ค้นหา กด อ่าน และกรอกฟอร์ม (ใช้โควตามากกว่าปกติ)"), icon: "globe")
                     }
                     Picker(selection: $settings.mapsApp) {
                         Text("Google Maps").tag("google")
@@ -1047,6 +1102,28 @@ struct AgentSettingsView: View {
                     Text(tr("คำสั่งลัดของฉัน"))
                 } footer: {
                     Text(tr("สร้างคำสั่งลัดในแอปคำสั่งลัด (Shortcuts) แล้วใส่ชื่อให้ตรงกันที่นี่ Clay จะสั่งให้ทำงานได้ เช่น ปิดเครื่อง เปิด/ปิด Wi-Fi ปรับความสว่าง หรือตั้งนาฬิกาปลุกจริงของ iPhone"))
+                }
+
+                if settings.browserEnabled {
+                    Section {
+                        Button {
+                            BrowserAgent.shared.show(expanded: true)
+                        } label: {
+                            Label(tr("เปิดเบราว์เซอร์"), systemImage: "safari")
+                        }
+                        Button(role: .destructive) {
+                            WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                                                                    modifiedSince: .distantPast) {}
+                            cleared = true
+                        } label: {
+                            Label(cleared ? tr("ล้างแล้ว") : tr("ล้างข้อมูลเบราว์เซอร์ (ออกจากระบบทุกเว็บ)"), systemImage: "trash")
+                        }
+                        .disabled(cleared)
+                    } header: {
+                        Text(tr("เบราว์เซอร์"))
+                    } footer: {
+                        Text(tr("AI จะหยุดให้คุณทำเองเมื่อเจอ CAPTCHA การล็อกอิน รหัส OTP หรือการจ่ายเงิน และถามก่อนกดซื้อ จอง หรือส่งทุกครั้ง การล็อกอินในเบราว์เซอร์นี้แยกจาก Safari"))
+                    }
                 }
 
                 Section {
@@ -1103,6 +1180,113 @@ struct AgentSettingsView: View {
         case .authorized, .provisional, .ephemeral: statuses["notifications"] = tr("อนุญาตแล้ว")
         case .notDetermined: statuses["notifications"] = tr("ยังไม่ได้ถาม")
         default: statuses["notifications"] = tr("ไม่อนุญาต")
+        }
+    }
+}
+
+
+// MARK: - Browser card
+
+struct BrowserActionCard: View {
+    let action: AgentAction
+    let result: AgentResult?
+    let messageID: UUID
+    let isStreaming: Bool
+    @EnvironmentObject private var store: ChatStore
+    @ObservedObject private var browser = BrowserAgent.shared
+    @State private var working = false
+
+    private var key: String { "\(messageID.uuidString)#\(action.index)" }
+    private var isLive: Bool { browser.activeKey == key }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "globe")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.accent.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(tr("ใช้เบราว์เซอร์"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        if let r = result, !isLive {
+                            Image(systemName: r.status == .done ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(r.status == .done ? Color.green : Color.orange)
+                        }
+                    }
+                    Text(isLive ? browser.status : (action.trimmedBody ?? ""))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                trailing
+            }
+
+            let steps = isLive ? browser.steps : (result?.steps ?? [])
+            if !steps.isEmpty {
+                BrowserStepsView(steps: steps, live: isLive)
+            }
+            if let r = result, r.status == .failed, !isLive, !r.detail.isEmpty {
+                Text(r.detail)
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .lineLimit(3)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.composer))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.composerBorder, lineWidth: 0.5))
+        .animation(Theme.quick, value: browser.steps.count)
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if isStreaming || !action.isComplete || working {
+            ProgressView().controlSize(.small)
+        } else if isLive {
+            Button {
+                browser.show(expanded: true)
+            } label: {
+                Text(tr("ดู"))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(Capsule().fill(Theme.accent))
+            }
+            .buttonStyle(.pressable)
+        } else if result == nil && store.isRunningActions(messageID) {
+            ProgressView().controlSize(.small)
+        } else {
+            Menu {
+                Button {
+                    browser.show(expanded: true)
+                } label: {
+                    Label(tr("เปิดเบราว์เซอร์"), systemImage: "safari")
+                }
+                if !browser.isRunning {
+                    Button {
+                        working = true
+                        Task { @MainActor in
+                            await store.performAction(messageID: messageID, index: action.index)
+                            working = false
+                        }
+                    } label: {
+                        Label(tr("ทำอีกครั้ง"), systemImage: "arrow.clockwise")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Theme.background))
+            }
         }
     }
 }

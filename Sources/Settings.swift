@@ -94,6 +94,7 @@ final class AppSettings: ObservableObject {
     @Published var agentAutoOpen: Bool { didSet { defaults.set(agentAutoOpen, forKey: "agentAutoOpen") } }
     @Published var mapsApp: String { didSet { defaults.set(mapsApp, forKey: "mapsApp") } }
     @Published var agentShortcuts: [String] { didSet { defaults.set(agentShortcuts, forKey: "agentShortcuts") } }
+    @Published var browserEnabled: Bool { didSet { defaults.set(browserEnabled, forKey: "browserEnabled") } }
 
     init() {
         anthropicKey = Keychain.get("anthropicKey")
@@ -132,6 +133,7 @@ final class AppSettings: ObservableObject {
         agentAutoOpen = defaults.object(forKey: "agentAutoOpen") as? Bool ?? true
         mapsApp = defaults.string(forKey: "mapsApp") ?? "google"
         agentShortcuts = defaults.stringArray(forKey: "agentShortcuts") ?? []
+        browserEnabled = defaults.object(forKey: "browserEnabled") as? Bool ?? true
         inlineVisualsEnabled = defaults.object(forKey: "inlineVisualsEnabled") as? Bool ?? true
         skillsAuto = defaults.object(forKey: "skillsAuto") as? Bool ?? true
         language = L10n.language
@@ -172,7 +174,7 @@ final class AppSettings: ObservableObject {
         if artifactsEnabled { parts.append(ArtifactParser.systemInstructions) }
         if inlineVisualsEnabled { parts.append(ArtifactParser.visualInstructions) }
         if fileCreationEnabled { parts.append(ArtifactParser.fileInstructions) }
-        if agentEnabled { parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp)) }
+        if agentEnabled { parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp, browser: browserEnabled)) }
         return parts.joined(separator: "\n\n")
     }
 
