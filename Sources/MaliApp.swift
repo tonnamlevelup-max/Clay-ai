@@ -61,17 +61,47 @@ struct RootView: View {
     @State private var showSidebar = false
     @State private var showSettings = false
     @State private var dragOffset: CGFloat = 0
+    @State private var tab: MainTab = .chats
+
+    /// The tab bar hides inside a conversation, like in the Claude app.
+    private var showTabBar: Bool {
+        tab != .chats || store.current == nil || (store.current?.messages.isEmpty ?? true)
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch tab {
+        case .chats:
+            ChatView(
+                openSidebar: { setSidebar(true) },
+                openSettings: { showSettings = true }
+            )
+        case .projects:
+            ProjectsTabView(openSidebar: { setSidebar(true) },
+                            openChats: { withAnimation(Theme.spring) { tab = .chats } })
+        case .code:
+            CodeTabView(openSidebar: { setSidebar(true) })
+        case .artifacts:
+            ArtifactsTabView(openSidebar: { setSidebar(true) })
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
-            let width = min(geo.size.width * 0.84, 340)
+            let width = min(geo.size.width * 0.88, 380)
             ZStack(alignment: .leading) {
                 // The chat recedes slightly while the sidebar is open.
                 let progress = showSidebar ? max(0, 1 + min(0, dragOffset) / width) : 0
-                ChatView(
-                    openSidebar: { setSidebar(true) },
-                    openSettings: { showSettings = true }
-                )
+                VStack(spacing: 0) {
+                    tabContent
+                        .frame(maxHeight: .infinity)
+                    if showTabBar {
+                        MainTabBar(selection: $tab)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .background(Theme.background.ignoresSafeArea())
+                .animation(Theme.spring, value: showTabBar)
                 .scaleEffect(1 - 0.04 * progress, anchor: .trailing)
                 .offset(x: 24 * progress)
                 .allowsHitTesting(!showSidebar)
@@ -89,7 +119,8 @@ struct RootView: View {
                         openSettings: {
                             setSidebar(false)
                             showSettings = true
-                        }
+                        },
+                        showChats: { tab = .chats }
                     )
                     .frame(width: width)
                     .shadow(color: .black.opacity(0.08), radius: 20, x: 4)

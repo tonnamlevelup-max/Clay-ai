@@ -29,8 +29,12 @@ struct ChatView: View {
 
             if let conv = store.current, !conv.messages.isEmpty {
                 messageList(conv)
+            } else if store.isIncognitoActive {
+                IncognitoEmptyView()
+                    .transition(.opacity)
             } else {
                 EmptyStateView(onSuggestion: { input = $0 })
+                    .transition(.opacity)
             }
 
             ComposerView(text: $input, images: $pendingImages, files: $pendingFiles, onSend: send)
@@ -98,113 +102,140 @@ struct ChatView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 4) {
-            Button(action: openSidebar) {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 44, height: 44)
-            }
-
+        HStack(spacing: 10) {
+            CircleButton(icon: "line.3.horizontal", action: openSidebar)
             Spacer()
+            if store.isIncognitoActive {
+                CircleButton(icon: "xmark") {
+                    withAnimation(Theme.spring) { store.setIncognito(false) }
+                }
+                .transition(.scale.combined(with: .opacity))
+            } else if let conv = store.current {
+                HStack(spacing: 0) {
+                    Button {
+                        startNewChat()
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: 48, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    chatMenu(conv)
+                }
+                .background(Theme.composer, in: Capsule())
+                .transition(.scale.combined(with: .opacity))
+            } else {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(Theme.spring) { store.setIncognito(true) }
+                } label: {
+                    GhostIcon(filled: false)
+                        .frame(width: 17, height: 19)
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.composer, in: Circle())
+                }
+                .buttonStyle(.pressable)
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
+        .animation(Theme.spring, value: store.currentID)
+    }
 
-            VStack(spacing: 1) {
-                if let conv = store.current {
-                    Menu {
-                        Menu {
-                            ForEach(ChatTheme.allCases) { theme in
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    withAnimation(.easeInOut(duration: 0.4)) {
-                                        store.setTheme(theme, for: conv.id)
-                                    }
-                                } label: {
-                                    if conv.chatTheme == theme {
-                                        Label("\(theme.label) · \(theme.subtitle)", systemImage: "checkmark")
-                                    } else {
-                                        Label("\(theme.label) · \(theme.subtitle)", systemImage: theme.symbol)
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label("ธีมแชต", systemImage: "paintpalette")
-                        }
-                        Divider()
-                        if ArtifactParser.containsArtifacts(conv.messages) {
-                            Button {
-                                showArtifactList = true
-                            } label: {
-                                Label("Artifacts ในแชตนี้", systemImage: "square.stack.3d.up")
-                            }
-                        }
-                        ShareLink(item: conv.markdown) {
-                            Label("แชร์บทสนทนา", systemImage: "square.and.arrow.up")
-                        }
-                        Button {
-                            UIPasteboard.general.string = conv.markdown
-                        } label: {
-                            Label("คัดลอกทั้งหมด", systemImage: "doc.on.doc")
-                        }
-                        Button {
-                            store.toggleStar(conv.id)
-                        } label: {
-                            Label(conv.isStarred ? "เลิกติดดาว" : "ติดดาว", systemImage: conv.isStarred ? "star.slash" : "star")
-                        }
-                        Button {
-                            renameText = conv.title
-                            showRename = true
-                        } label: {
-                            Label("เปลี่ยนชื่อ", systemImage: "pencil")
-                        }
-                        Button(role: .destructive) {
-                            confirmDelete = true
-                        } label: {
-                            Label("ลบแชต", systemImage: "trash")
+    private func chatMenu(_ conv: Conversation) -> some View {
+        Menu {
+            Button {
+                store.toggleStar(conv.id)
+            } label: {
+                Label(conv.isStarred ? "เลิกปักหมุด" : "ปักหมุด", systemImage: conv.isStarred ? "pin.slash" : "pin")
+            }
+            Divider()
+            ShareLink(item: conv.markdown) {
+                Label("แชร์", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                renameText = conv.title
+                showRename = true
+            } label: {
+                Label("เปลี่ยนชื่อ", systemImage: "pencil")
+            }
+            Menu {
+                ForEach(ChatTheme.allCases) { theme in
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.easeInOut(duration: 0.4)) {
+                            store.setTheme(theme, for: conv.id)
                         }
                     } label: {
-                        HStack(spacing: 4) {
-                            Text(conv.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Theme.textTertiary)
+                        if conv.chatTheme == theme {
+                            Label("\(theme.label) · \(theme.subtitle)", systemImage: "checkmark")
+                        } else {
+                            Label("\(theme.label) · \(theme.subtitle)", systemImage: theme.symbol)
                         }
                     }
-                } else {
-                    Text(settings.currentModel.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
                 }
-                if let project = store.activeProject {
-                    Text("\(project.emoji) \(project.name)")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer()
-
-            Button {
-                // Stay in the same project when starting a new chat from a project chat.
-                store.newChat(projectID: store.current?.projectID)
-                Speaker.shared.stop()
-                input = ""
-                pendingImages = []
-                pendingFiles = []
             } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 44, height: 44)
+                Label("ธีมแชต", systemImage: "paintpalette")
             }
-            .disabled(store.current == nil)
-            .opacity(store.current == nil ? 0.35 : 1)
+            if ArtifactParser.containsArtifacts(conv.messages) {
+                Button {
+                    showArtifactList = true
+                } label: {
+                    Label("Artifacts ในแชตนี้", systemImage: "square.on.square")
+                }
+            }
+            if !store.projects.isEmpty {
+                Menu {
+                    ForEach(store.projects) { p in
+                        Button {
+                            store.move(conv.id, to: p.id)
+                        } label: {
+                            if conv.projectID == p.id {
+                                Label("\(p.emoji) \(p.name)", systemImage: "checkmark")
+                            } else {
+                                Text("\(p.emoji) \(p.name)")
+                            }
+                        }
+                    }
+                    if conv.projectID != nil {
+                        Divider()
+                        Button {
+                            store.move(conv.id, to: nil)
+                        } label: {
+                            Label("เอาออกจากโปรเจกต์", systemImage: "folder.badge.minus")
+                        }
+                    }
+                } label: {
+                    Label("ย้ายไปโปรเจกต์", systemImage: "folder")
+                }
+            }
+            Divider()
+            Button(role: .destructive) {
+                confirmDelete = true
+            } label: {
+                Label("ลบ", systemImage: "trash")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(width: 48, height: 36)
+                .contentShape(Rectangle())
         }
-        .padding(.horizontal, 6)
+    }
+
+    private func startNewChat() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        store.newChat(projectID: store.current?.projectID)
+        Speaker.shared.stop()
+        input = ""
+        pendingImages = []
+        pendingFiles = []
     }
 
     // MARK: Messages
@@ -238,6 +269,13 @@ struct ChatView: View {
                         )
                         .id(msg.id)
                         .transition(.rise)
+                    }
+                    if !store.isStreaming {
+                        Text("Clay เป็น AI และอาจผิดพลาดได้ ควรตรวจสอบข้อมูลสำคัญ")
+                            .font(.caption)
+                            .foregroundStyle(Theme.textTertiary)
+                            .padding(.top, -6)
+                            .transition(.opacity)
                     }
                     Color.clear
                         .frame(height: 1)
@@ -325,95 +363,128 @@ struct EmptyStateView: View {
     var onSuggestion: (String) -> Void
     @State private var appeared = false
 
-    private var greeting: (String, String) {
-        let hour = Calendar.current.component(.hour, from: Date())
-        switch hour {
-        case 5..<12: return ("สวัสดีตอนเช้า", "sun.horizon.fill")
-        case 12..<17: return ("สวัสดีตอนบ่าย", "sun.max.fill")
-        case 17..<21: return ("สวัสดีตอนเย็น", "sunset.fill")
-        default: return ("ดึกแล้วนะ", "moon.stars.fill")
-        }
+    private var greeting: String {
+        let days = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"]
+        let weekday = Calendar.current.component(.weekday, from: Date())
+        let base = "สุขสันต์วัน" + days[max(0, min(6, weekday - 1))]
+        let name = settings.userName.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? base : "\(base), \(name)"
     }
-
-    struct Suggestion: Hashable {
-        let icon: String
-        let title: String
-        let prompt: String
-    }
-
-    static let suggestions: [Suggestion] = [
-        Suggestion(icon: "lightbulb", title: "ช่วยคิดไอเดีย", prompt: "ช่วยคิดไอเดียชื่อร้านกาแฟเก๋ๆ 10 ชื่อ"),
-        Suggestion(icon: "doc.text", title: "สรุปให้หน่อย", prompt: "ช่วยสรุปเนื้อหาต่อไปนี้ให้สั้นและเข้าใจง่าย:\n"),
-        Suggestion(icon: "chevron.left.forwardslash.chevron.right", title: "เขียนโค้ด", prompt: "เขียนฟังก์ชัน Python สำหรับ "),
-        Suggestion(icon: "character.book.closed", title: "แปลภาษา", prompt: "แปลเป็นภาษาอังกฤษให้หน่อย: ")
-    ]
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 18) {
             Spacer()
-            VStack(spacing: 14) {
-                Image(systemName: greeting.1)
-                    .font(.system(size: 26, weight: .light))
-                    .foregroundStyle(Theme.accent)
-                    .symbolRenderingMode(.hierarchical)
+            ClayMark(size: 54, progress: appeared ? 1 : 0.2, dot: appeared)
+                .frame(width: 54, height: 54)
+                .foregroundStyle(Theme.accent)
+                .colorMultiply(Theme.accent)
+                .opacity(appeared ? 1 : 0)
+            Text(greeting)
+                .font(.system(size: 30, weight: .regular, design: .serif))
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared ? 0 : 8)
+            if let project = store.activeProject {
+                Text("\(project.emoji)  \(project.name)")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .overlay(Capsule().stroke(Theme.composerBorder, lineWidth: Theme.hairline))
                     .opacity(appeared ? 1 : 0)
-                    .scaleEffect(appeared ? 1 : 0.8)
-                Text(settings.userName.isEmpty ? greeting.0 : "\(greeting.0), \(settings.userName)")
-                    .font(.system(size: 30, weight: .regular, design: .serif))
-                    .foregroundStyle(Theme.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 10)
-                if let project = store.activeProject {
-                    Text("\(project.emoji)  \(project.name)")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .overlay(Capsule().stroke(Theme.composerBorder, lineWidth: Theme.hairline))
-                        .opacity(appeared ? 1 : 0)
-                }
             }
             Spacer()
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(Self.suggestions.enumerated()), id: \.element) { index, item in
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            onSuggestion(item.prompt)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: item.icon)
-                                    .foregroundStyle(Theme.textTertiary)
-                                Text(item.title)
-                                    .foregroundStyle(Theme.textSecondary)
-                            }
-                            .font(.footnote.weight(.medium))
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 8)
-                            .overlay(Capsule().stroke(Theme.composerBorder, lineWidth: Theme.hairline))
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.pressable)
-                        .opacity(appeared ? 1 : 0)
-                        .offset(y: appeared ? 0 : 8)
-                        .animation(Theme.spring.delay(0.25 + Double(index) * 0.05), value: appeared)
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-            .padding(.bottom, 8)
-        }
-        .onAppear {
-            withAnimation(Theme.spring.delay(0.05)) { appeared = true }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .onTapGesture {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.7)) { appeared = true }
+        }
+    }
+}
+
+struct IncognitoEmptyView: View {
+    @State private var appeared = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            GhostIcon(filled: true)
+                .frame(width: 40, height: 46)
+                .foregroundStyle(Theme.textPrimary)
+                .scaleEffect(appeared ? 1 : 0.7)
+                .opacity(appeared ? 1 : 0)
+            Text("แชตไม่ระบุตัวตน")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.top, 6)
+            Text("แชตนี้จะไม่ถูกบันทึกในประวัติ ไม่ถูกใช้ในความจำ\nและจะหายไปเมื่อคุณออกจากแชต")
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 32)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { appeared = true }
+        }
+    }
+}
+
+/// A simple ghost drawn with shapes (rounded head, wavy hem, two eyes).
+struct GhostIcon: View {
+    var filled: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                if filled {
+                    GhostShape().fill(.foreground)
+                    eyes(w: w, h: h).foregroundStyle(Theme.background)
+                } else {
+                    GhostShape().stroke(.foreground, style: StrokeStyle(lineWidth: max(1.5, w * 0.1), lineJoin: .round))
+                    eyes(w: w, h: h)
+                }
+            }
+        }
+    }
+
+    private func eyes(w: CGFloat, h: CGFloat) -> some View {
+        HStack(spacing: w * 0.18) {
+            Circle().frame(width: w * 0.16, height: w * 0.16)
+            Circle().frame(width: w * 0.16, height: w * 0.16)
+        }
+        .position(x: w / 2, y: h * 0.42)
+    }
+}
+
+struct GhostShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let w = rect.width
+        let h = rect.height
+        let r = w / 2
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY + h))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addArc(center: CGPoint(x: rect.minX + r, y: rect.minY + r), radius: r,
+                 startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + h))
+        let bump = w / 3
+        for i in 0..<3 {
+            let startX = rect.maxX - bump * CGFloat(i)
+            p.addQuadCurve(to: CGPoint(x: startX - bump, y: rect.minY + h),
+                           control: CGPoint(x: startX - bump / 2, y: rect.minY + h - h * 0.2))
+        }
+        p.closeSubpath()
+        return p
     }
 }
 

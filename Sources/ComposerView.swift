@@ -15,6 +15,7 @@ struct ComposerView: View {
 
     @StateObject private var speech = SpeechRecognizer()
     @State private var textBeforeDictation = ""
+    @State private var voiceMode = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var showCamera = false
@@ -31,8 +32,12 @@ struct ComposerView: View {
         !store.isStreaming && hasContent
     }
 
+    private var expanded: Bool {
+        focused || hasContent || speech.isRecording
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if !images.isEmpty || !files.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -46,130 +51,88 @@ struct ComposerView: View {
                     .padding(.top, 6)
                     .padding(.trailing, 6)
                 }
+                .padding(.horizontal, 4)
             }
 
             if speech.isRecording {
                 HStack(spacing: 8) {
-                    Circle().fill(Theme.accent).frame(width: 6, height: 6)
-                    Text("กำลังฟัง…")
+                    Circle().fill(chatTheme.accent).frame(width: 6, height: 6)
+                    Text(voiceMode ? "กำลังฟัง… พูดจบแล้วกดส่ง" : "กำลังฟัง…")
                         .font(.footnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 8)
+                .transition(.opacity)
             }
 
-            TextField("ถามอะไรก็ได้", text: $text, axis: .vertical)
-                .font(.body)
-                .tint(chatTheme.accent)
-                .lineLimit(1...8)
-                .focused($focused)
-                .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 4)
-
-            HStack(spacing: 8) {
-                attachMenu
-
-                Button {
-                    showModelPicker = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(settings.currentModel.name)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                    }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 6)
-                    .frame(height: 32)
-                }
-                .buttonStyle(.plain)
-
-                if settings.webSearch {
-                    Button {
-                        settings.webSearch = false
-                    } label: {
-                        Image(systemName: "globe")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .frame(width: 30, height: 30)
-                            .background(Circle().fill(Theme.accent.opacity(0.14)))
-                    }
-                    .buttonStyle(.plain)
+            HStack(spacing: 10) {
+                if !expanded {
+                    attachMenu
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
 
-                if settings.style != .normal {
-                    Image(systemName: settings.style.icon)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(Theme.accent.opacity(0.14)))
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .font(.body)
+                    .tint(chatTheme.accent)
+                    .lineLimit(1...8)
+                    .focused($focused)
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, expanded ? 8 : 0)
+                    .padding(.top, expanded ? 6 : 0)
+
+                if !expanded {
+                    micButton
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    primaryButton
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
+            }
 
-                Spacer()
-
-                ZStack {
-                    if store.isStreaming {
+            if expanded {
+                HStack(spacing: 8) {
+                    attachMenu
+                    modelPill
+                    if settings.webSearch {
                         Button {
-                            store.stop()
+                            settings.webSearch = false
                         } label: {
-                            Image(systemName: "stop.fill")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Theme.background)
-                                .frame(width: 32, height: 32)
-                                .background(Circle().fill(Theme.textPrimary))
+                            Image(systemName: "globe")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(chatTheme.accent)
+                                .frame(width: 36, height: 36)
+                                .background(Circle().fill(chatTheme.accent.opacity(0.14)))
                         }
                         .buttonStyle(.pressable)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    } else if hasContent && !speech.isRecording {
-                        Button {
-                            onSend()
-                        } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 32, height: 32)
-                                .background(Circle().fill(chatTheme.accent))
-                        }
-                        .buttonStyle(.pressable)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    } else {
-                        Button {
-                            toggleDictation()
-                        } label: {
-                            Image(systemName: speech.isRecording ? "waveform" : "mic")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(speech.isRecording ? .white : Theme.textSecondary)
-                                .symbolEffect(.variableColor.iterative, isActive: speech.isRecording)
-                                .contentTransition(.symbolEffect(.replace))
-                                .frame(width: 32, height: 32)
-                                .background(Circle().fill(speech.isRecording ? chatTheme.accent : Color.clear))
-                        }
-                        .buttonStyle(.pressable)
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
+                    Spacer(minLength: 4)
+                    micButton
+                    primaryButton
                 }
-                .frame(width: 32, height: 32)
-                .animation(Theme.spring, value: store.isStreaming)
-                .animation(Theme.spring, value: hasContent)
-                .animation(Theme.spring, value: speech.isRecording)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(8)
         .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(Theme.composer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .stroke(Theme.composerBorder, lineWidth: Theme.hairline)
         )
-        .shadow(color: .black.opacity(0.035), radius: 12, y: 4)
-        .padding(.horizontal, 12)
+        .shadow(color: .black.opacity(0.05), radius: 14, y: 4)
+        .animation(Theme.spring, value: expanded)
+        .animation(Theme.spring, value: speech.isRecording)
+        .padding(.horizontal, 16)
         .padding(.bottom, 8)
         .padding(.top, 4)
+        .onChange(of: speech.isRecording) {
+            // Voice mode: when listening stops, send what was heard.
+            if !speech.isRecording && voiceMode {
+                voiceMode = false
+                if hasContent && !store.isStreaming { onSend() }
+            }
+        }
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickerItems, maxSelectionCount: 5, matching: .images)
         .onChange(of: pickerItems) {
             let items = pickerItems
@@ -234,25 +197,29 @@ struct ComposerView: View {
         }
     }
 
+    private var placeholder: String {
+        store.isIncognitoActive ? "ถามแบบไม่ระบุตัวตน" : "ถาม Clay"
+    }
+
     private var attachMenu: some View {
         Menu {
             Section {
-                Button {
-                    showPhotoPicker = true
-                } label: {
-                    Label("คลังรูปภาพ", systemImage: "photo.on.rectangle")
-                }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button {
                         showCamera = true
                     } label: {
-                        Label("ถ่ายรูป", systemImage: "camera")
+                        Label("กล้อง", systemImage: "camera")
                     }
+                }
+                Button {
+                    showPhotoPicker = true
+                } label: {
+                    Label("รูปภาพ", systemImage: "photo")
                 }
                 Button {
                     showFileImporter = true
                 } label: {
-                    Label("ไฟล์ (PDF, ข้อความ, โค้ด)", systemImage: "doc")
+                    Label("ไฟล์", systemImage: "doc")
                 }
             }
             Section {
@@ -264,17 +231,95 @@ struct ComposerView: View {
                         Label(style.label, systemImage: style.icon).tag(style)
                     }
                 } label: {
-                    Label("สไตล์การตอบ: \(settings.style.label)", systemImage: "paintbrush")
+                    Label("สไตล์การตอบ", systemImage: "text.quote")
                 }
                 .pickerStyle(.menu)
             }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 16, weight: .regular))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 32, height: 32)
-                .overlay(Circle().stroke(Theme.composerBorder, lineWidth: Theme.hairline))
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(Theme.userBubble))
         }
+    }
+
+    private var modelPill: some View {
+        Button {
+            showModelPicker = true
+        } label: {
+            HStack(spacing: 6) {
+                Text(settings.currentModel.name)
+                    .foregroundStyle(Theme.textPrimary)
+                if settings.style != .normal {
+                    Text(settings.style.label)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: 40)
+            .background(Capsule().fill(Theme.userBubble))
+        }
+        .buttonStyle(.pressable)
+    }
+
+    private var micButton: some View {
+        Button {
+            toggleDictation()
+        } label: {
+            Image(systemName: speech.isRecording && !voiceMode ? "waveform" : "mic")
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(speech.isRecording && !voiceMode ? .white : Theme.textPrimary)
+                .symbolEffect(.variableColor.iterative, isActive: speech.isRecording && !voiceMode)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(speech.isRecording && !voiceMode ? chatTheme.accent : Theme.userBubble))
+        }
+        .buttonStyle(.pressable)
+        .disabled(store.isStreaming || voiceMode)
+    }
+
+    /// White circle on the right: stop / send / voice.
+    private var primaryButton: some View {
+        let icon: String
+        if store.isStreaming {
+            icon = "stop.fill"
+        } else if voiceMode || hasContent {
+            icon = "arrow.up"
+        } else {
+            icon = "waveform"
+        }
+        return Button {
+            if store.isStreaming {
+                store.stop()
+            } else if voiceMode {
+                speech.stop()
+            } else if hasContent {
+                if speech.isRecording { speech.stop() }
+                onSend()
+            } else {
+                startVoice()
+            }
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: icon == "stop.fill" ? 13 : 17, weight: .semibold))
+                .foregroundStyle(icon == "arrow.up" && chatTheme != .clay ? Color.white : Color.black)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(icon == "arrow.up" && chatTheme != .clay ? chatTheme.accent : Color(UIColor(hex: 0xF2F1ED))))
+        }
+        .buttonStyle(.pressable)
+        .animation(Theme.spring, value: icon)
+    }
+
+    private func startVoice() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        textBeforeDictation = text
+        voiceMode = true
+        focused = false
+        speech.start(localeIdentifier: Locale.current.language.languageCode?.identifier == "en" ? "en-US" : "th-TH")
     }
 
     private func toggleDictation() {

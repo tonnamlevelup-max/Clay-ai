@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SidebarView: View {
     @EnvironmentObject private var store: ChatStore
@@ -6,6 +7,7 @@ struct SidebarView: View {
 
     var close: () -> Void
     var openSettings: () -> Void
+    var showChats: () -> Void = {}
 
     @State private var search = ""
     @State private var renameID: UUID?
@@ -16,6 +18,7 @@ struct SidebarView: View {
     @State private var showNewProject = false
     @State private var openProjectID: UUID?
     @State private var projectsExpanded = true
+    @State private var showAll = false
 
     private var filtered: [Conversation] {
         let all = store.sortedConversations
@@ -31,72 +34,41 @@ struct SidebarView: View {
             // Header
             HStack {
                 Text("Clay")
-                    .font(.system(size: 24, weight: .regular, design: .serif))
+                    .font(.system(size: 30, weight: .regular, design: .serif))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 36, height: 36)
-                }
+                CircleButton(icon: "xmark", action: close)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 20)
             .padding(.top, 8)
-
-            // New chat
-            Button {
-                store.newChat()
-                close()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("แชตใหม่")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
-            .buttonStyle(.plain)
-
-            // Search
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.textSecondary)
-                TextField("ค้นหาแชต", text: $search)
-                    .textInputAutocapitalization(.never)
-                if !search.isEmpty {
-                    Button { search = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textSecondary)
-                    }
-                }
-            }
-            .padding(10)
-            .background(Theme.background)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal, 12)
             .padding(.bottom, 8)
 
             // List
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if search.isEmpty {
-                        projectsSection
-                    }
-
+                LazyVStack(alignment: .leading, spacing: 0) {
                     let starred = filtered.filter { $0.isStarred }
                     let recent = filtered.filter { !$0.isStarred }
+                    let shownRecent = showAll || !search.isEmpty ? recent : Array(recent.prefix(12))
 
                     if !starred.isEmpty {
-                        sectionHeader("ติดดาว")
+                        sectionHeader("ปักหมุด")
                         ForEach(starred) { row($0) }
                     }
                     if !recent.isEmpty {
                         sectionHeader("ล่าสุด")
-                        ForEach(recent) { row($0) }
+                        ForEach(shownRecent) { row($0) }
+                        if shownRecent.count < recent.count {
+                            Button {
+                                withAnimation(Theme.spring) { showAll = true }
+                            } label: {
+                                Text("แสดงเพิ่ม")
+                                    .font(.body)
+                                    .foregroundStyle(Theme.textTertiary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 12)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                     if filtered.isEmpty {
                         Text(search.isEmpty ? "ยังไม่มีแชต" : "ไม่พบแชตที่ค้นหา")
@@ -106,31 +78,49 @@ struct SidebarView: View {
                     }
                 }
                 .padding(.horizontal, 8)
+                .padding(.bottom, 90)
             }
-
-            Divider().overlay(Theme.divider)
-
-            // Footer
-            Button(action: openSettings) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle().fill(Theme.accent)
-                        Text(initials)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .overlay(alignment: .bottom) {
+            // Bottom bar: settings · search · new chat
+            HStack(spacing: 10) {
+                CircleButton(icon: "gearshape", action: openSettings)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Theme.textTertiary)
+                    TextField("ค้นหา", text: $search)
+                        .textInputAutocapitalization(.never)
+                    if !search.isEmpty {
+                        Button { search = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textTertiary)
+                        }
                     }
-                    .frame(width: 34, height: 34)
-                    Text(settings.userName.isEmpty ? "ตั้งค่า" : settings.userName)
-                        .font(.body)
-                        .foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                    Image(systemName: "gearshape")
-                        .foregroundStyle(Theme.textSecondary)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(Theme.composer, in: Capsule())
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    store.newChat()
+                    showChats()
+                    close()
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.black)
+                        .frame(width: 44, height: 44)
+                        .background(Color(UIColor(hex: 0xF2F1ED)), in: Circle())
+                }
+                .buttonStyle(.pressable)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .padding(.top, 10)
+            .background(
+                LinearGradient(colors: [Theme.sidebar.opacity(0), Theme.sidebar], startPoint: .top, endPoint: .center)
+                    .ignoresSafeArea()
+            )
         }
         .background(Theme.sidebar.ignoresSafeArea())
         .sheet(isPresented: $showNewProject) {
@@ -152,10 +142,12 @@ struct SidebarView: View {
                 projectID: item.id,
                 onNewChat: {
                     store.newChat(projectID: item.id)
+                    showChats()
                     close()
                 },
                 onOpenChat: { chatID in
                     store.select(chatID)
+                    showChats()
                     close()
                 }
             )
@@ -188,11 +180,10 @@ struct SidebarView: View {
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
-            .font(.caption2.weight(.semibold))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(Theme.textTertiary)
-            .textCase(.uppercase)
-            .padding(.horizontal, 10)
-            .padding(.top, 16)
+            .padding(.horizontal, 12)
+            .padding(.top, 18)
             .padding(.bottom, 4)
     }
 
@@ -200,6 +191,7 @@ struct SidebarView: View {
         let selected = c.id == store.currentID
         return Button {
             store.select(c.id)
+            showChats()
             close()
         } label: {
             HStack(spacing: 8) {
@@ -207,18 +199,18 @@ struct SidebarView: View {
                     Text(p.emoji).font(.system(size: 13))
                 }
                 if c.isStarred {
-                    Image(systemName: "star.fill")
+                    Image(systemName: "pin.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.accent)
                 }
                 Text(c.title)
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundStyle(selected ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
             .background(selected ? Theme.userBubble : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
@@ -228,7 +220,7 @@ struct SidebarView: View {
             Button {
                 store.toggleStar(c.id)
             } label: {
-                Label(c.isStarred ? "เลิกติดดาว" : "ติดดาว", systemImage: c.isStarred ? "star.slash" : "star")
+                Label(c.isStarred ? "เลิกปักหมุด" : "ปักหมุด", systemImage: c.isStarred ? "pin.slash" : "pin")
             }
             Button {
                 renameID = c.id

@@ -79,6 +79,8 @@ struct Conversation: Identifiable, Codable, Hashable {
     var isStarred: Bool = false
     var projectID: UUID? = nil
     var theme: String? = nil
+    /// Incognito chats are never saved and don't use memory.
+    var isIncognito: Bool = false
 
     var chatTheme: ChatTheme { ChatTheme(rawValue: theme ?? "") ?? .clay }
 

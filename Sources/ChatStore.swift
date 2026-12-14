@@ -130,6 +130,8 @@ final class ChatStore: ObservableObject {
     @Published var pendingProjectID: UUID?
     /// Short-lived notice shown when the AI remembers something new.
     @Published var memoryToast: String?
+    /// The next new chat will be incognito.
+    @Published var incognitoMode = false
 
     private var streamTask: Task<Void, Never>?
 
@@ -156,7 +158,31 @@ final class ChatStore: ObservableObject {
     }
 
     var sortedConversations: [Conversation] {
-        conversations.sorted { $0.updatedAt > $1.updatedAt }
+        conversations.filter { !$0.isIncognito }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// True while an incognito chat is open or about to start.
+    var isIncognitoActive: Bool {
+        current?.isIncognito ?? incognitoMode
+    }
+
+    func setIncognito(_ on: Bool) {
+        stop()
+        currentID = nil
+        pendingProjectID = nil
+        incognitoMode = on
+        discardIncognito(except: nil)
+    }
+
+    private func discardIncognito(except keep: UUID?) {
+        let gone = conversations.filter { $0.isIncognito && $0.id != keep }
+        for c in gone {
+            for m in c.messages {
+                for img in m.images { ImageStore.delete(img) }
+                for f in m.files { FileStore.delete(f) }
+            }
+        }
+        conversations.removeAll { $0.isIncognito && $0.id != keep }
     }
 
     private func index(of id: UUID) -> Int? {
@@ -169,12 +195,16 @@ final class ChatStore: ObservableObject {
         stop()
         currentID = nil
         pendingProjectID = projectID
+        incognitoMode = false
+        discardIncognito(except: nil)
     }
 
     func select(_ id: UUID) {
         if currentID != id { stop() }
         currentID = id
         pendingProjectID = nil
+        incognitoMode = false
+        discardIncognito(except: id)
     }
 
     /// Project of the open chat, or of the chat about to be started.
@@ -334,7 +364,8 @@ final class ChatStore: ObservableObject {
             convID = id
         } else {
             var c = Conversation()
-            c.projectID = pendingProjectID
+            c.projectID = incognitoMode ? nil : pendingProjectID
+            c.isIncognito = incognitoMode
             pendingProjectID = nil
             c.title = Self.fallbackTitle(from: trimmed.isEmpty ? (files.first?.displayName ?? "") : trimmed)
             conversations.append(c)
@@ -391,7 +422,7 @@ final class ChatStore: ObservableObject {
         let project = self.project(conversations[i].projectID)
 
         var system = settings.composedSystemPrompt
-        if settings.memoryEnabled && !memories.isEmpty {
+        if settings.memoryEnabled && !memories.isEmpty && !conversations[i].isIncognito {
             system += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant; don't list it or mention having memory unless asked):\n"
             system += memories.map { "- " + $0.text }.joined(separator: "\n")
         }
@@ -458,7 +489,8 @@ final class ChatStore: ObservableObject {
             if generateTitle && failure == nil {
                 self.makeTitle(conversationID: conversationID, request: request)
             }
-            if failure == nil && settings.memoryEnabled {
+            let incognito = self.conversations.first(where: { $0.id == conversationID })?.isIncognito ?? false
+            if failure == nil && settings.memoryEnabled && !incognito {
                 self.updateMemories(conversationID: conversationID, replyID: messageID, request: request)
             }
         }
@@ -610,7 +642,7 @@ final class ChatStore: ObservableObject {
     func saveMemories() { Self.write(memories, to: "memory.json") }
 
     func save() {
-        let snapshot = conversations
+        let snapshot = conversations.filter { !$0.isIncognito }
         let url = fileURL
         DispatchQueue.global(qos: .utility).async {
             if let data = try? JSONEncoder().encode(snapshot) {

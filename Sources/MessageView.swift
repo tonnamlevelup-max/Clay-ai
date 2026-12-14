@@ -166,16 +166,7 @@ struct MessageView: View {
     }
 
     private var actionBar: some View {
-        HStack(spacing: 2) {
-            if let r = message.reaction {
-                Button {
-                    onReact(nil)
-                } label: {
-                    ReactionBadge(emoji: r)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 6)
-            }
+        HStack(spacing: 4) {
             if !message.isError {
                 CopyButton(text: message.text)
                 ShareLink(item: message.text) {
@@ -185,8 +176,25 @@ struct MessageView: View {
                 Button {
                     speaker.toggle(id: message.id, text: message.text)
                 } label: {
-                    Image(systemName: speaker.speakingID == message.id ? "stop.circle" : "speaker.wave.2")
+                    Image(systemName: speaker.speakingID == message.id ? "stop.fill" : "play")
+                        .contentTransition(.symbolEffect(.replace))
                         .actionIcon()
+                }
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onReact(message.reaction == "👍" ? nil : "👍")
+                } label: {
+                    Image(systemName: message.reaction == "👍" ? "hand.thumbsup.fill" : "hand.thumbsup")
+                        .contentTransition(.symbolEffect(.replace))
+                        .actionIcon(active: message.reaction == "👍")
+                }
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onReact(message.reaction == "👎" ? nil : "👎")
+                } label: {
+                    Image(systemName: message.reaction == "👎" ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                        .contentTransition(.symbolEffect(.replace))
+                        .actionIcon(active: message.reaction == "👎")
                 }
             }
             if isLast && canAct {
@@ -195,23 +203,27 @@ struct MessageView: View {
                         .actionIcon()
                 }
             }
-            Spacer()
-            if !message.modelName.isEmpty {
-                Text(message.modelName)
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textTertiary)
+            if let r = message.reaction, r != "👍", r != "👎" {
+                Button {
+                    onReact(nil)
+                } label: {
+                    ReactionBadge(emoji: r)
+                }
+                .padding(.leading, 4)
             }
+            Spacer()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
+        .padding(.leading, -8)
     }
 }
 
 private extension View {
-    func actionIcon() -> some View {
+    func actionIcon(active: Bool = false) -> some View {
         self
-            .font(.system(size: 13, weight: .regular))
-            .foregroundStyle(Theme.textTertiary)
-            .frame(width: 32, height: 28)
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(active ? Theme.textPrimary : Theme.textSecondary)
+            .frame(width: 38, height: 32)
             .contentShape(Rectangle())
     }
 }
