@@ -375,7 +375,7 @@ final class ConnectorManager: NSObject, ObservableObject {
         for url in [resourceMetadataURL].compactMap({ $0 }) + wellKnown(serverURL, "oauth-protected-resource") {
             if let r = await getJSON(url) { resource = r; break }
         }
-        let issuer = (resource?["authorization_servers"] as? [String])?.first.flatMap { URL(string: $0) }
+        let issuer = (resource?["authorization_servers"] as? [String])?.first.flatMap({ URL(string: $0) })
             ?? URL(string: "\(serverURL.scheme ?? "https")://\(serverURL.host ?? "")")!
 
         var meta: [String: Any]?
@@ -383,14 +383,14 @@ final class ConnectorManager: NSObject, ObservableObject {
             if let m = await getJSON(url) { meta = m; break }
         }
         guard let m = meta,
-              let authEndpoint = (m["authorization_endpoint"] as? String).flatMap { URL(string: $0) },
+              let authEndpoint = (m["authorization_endpoint"] as? String).flatMap({ URL(string: $0) }),
               let tokenEndpoint = m["token_endpoint"] as? String else {
             throw MCPError.rpc(tr("หาวิธีล็อกอินของบริการนี้ไม่เจอ ลองใช้แบบ token แทน"))
         }
 
         // 2. Register Clay as a client (dynamic client registration).
         let redirect = "clay://oauth"
-        guard let registration = (m["registration_endpoint"] as? String).flatMap { URL(string: $0) } else {
+        guard let registration = (m["registration_endpoint"] as? String).flatMap({ URL(string: $0) }) else {
             throw MCPError.rpc(tr("บริการนี้ไม่รองรับการลงทะเบียนแอปอัตโนมัติ ลองใช้แบบ token แทน"))
         }
         var reg = URLRequest(url: registration)

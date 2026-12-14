@@ -471,7 +471,7 @@ final class BrowserAgent: NSObject, ObservableObject {
           timer = setTimeout(finish, 300);
         });
         """
-        _ = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page)
+        _ = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
     }
 
     private func click(_ id: Int) async -> Bool {
@@ -488,7 +488,7 @@ final class BrowserAgent: NSObject, ObservableObject {
         el.click();
         return true;
         """
-        let result = try? await webView.callAsyncJavaScript(js, arguments: ["id": id], in: nil, in: .page)
+        let result = try? await webView.callAsyncJavaScript(js, arguments: ["id": id], in: nil, contentWorld: .page)
         return (result as? Bool) ?? false
     }
 
@@ -518,7 +518,7 @@ final class BrowserAgent: NSObject, ObservableObject {
         }
         return true;
         """
-        let result = try? await webView.callAsyncJavaScript(js, arguments: ["id": id, "text": text, "submit": submit], in: nil, in: .page)
+        let result = try? await webView.callAsyncJavaScript(js, arguments: ["id": id, "text": text, "submit": submit], in: nil, contentWorld: .page)
         return (result as? Bool) ?? false
     }
 
@@ -535,7 +535,7 @@ final class BrowserAgent: NSObject, ObservableObject {
         el.dispatchEvent(new Event('change', {bubbles: true}));
         return true;
         """
-        let result = try? await webView.callAsyncJavaScript(js, arguments: ["id": id, "option": option], in: nil, in: .page)
+        let result = try? await webView.callAsyncJavaScript(js, arguments: ["id": id, "option": option], in: nil, contentWorld: .page)
         return (result as? Bool) ?? false
     }
 

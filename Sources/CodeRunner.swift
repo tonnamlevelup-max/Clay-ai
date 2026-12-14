@@ -226,7 +226,7 @@ final class CodeRunner: NSObject, ObservableObject {
         let view = webView
         let work = Task { @MainActor () -> Raw in
             do {
-                let value = try await view.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page)
+                let value = try await view.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .page)
                 let dict = value as? [String: Any] ?? [:]
                 return Raw(output: dict["output"] as? String ?? "",
                            error: dict["error"] as? String,
