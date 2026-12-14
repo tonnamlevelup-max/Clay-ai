@@ -43,6 +43,9 @@ struct AppContainer: View {
                     .zIndex(20)
             }
         }
+        .onOpenURL { url in
+            AppActions.shared.handle(url)
+        }
         .onChange(of: scenePhase) {
             if scenePhase == .background && settings.appLockEnabled {
                 locked = true
@@ -62,6 +65,7 @@ struct RootView: View {
     @State private var showSettings = false
     @State private var dragOffset: CGFloat = 0
     @State private var tab: MainTab = .chats
+    @ObservedObject private var actions = AppActions.shared
 
     /// The tab bar hides inside a conversation, like in the Claude app.
     private var showTabBar: Bool {
@@ -136,6 +140,14 @@ struct RootView: View {
                     .transition(.move(edge: .leading))
                     .zIndex(1)
                 }
+            }
+        }
+        .onChange(of: actions.pending) {
+            // Siri / widget / links always land in the chat tab.
+            if actions.pending != nil {
+                tab = .chats
+                if showSidebar { setSidebar(false) }
+                showSettings = false
             }
         }
         .sheet(isPresented: $showSettings) {

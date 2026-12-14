@@ -47,9 +47,12 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var createdAt: Date = Date()
     var reaction: String? = nil
     var skillID: UUID? = nil
+    /// Earlier and current versions of an AI reply (after "retry"); `text` is the one shown.
+    var variants: [String] = []
+    var variantIndex: Int = 0
 
     enum CodingKeys: String, CodingKey {
-        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt, reaction, skillID
+        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt, reaction, skillID, variants, variantIndex
     }
 }
 
@@ -70,6 +73,8 @@ extension ChatMessage {
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         reaction = try c.decodeIfPresent(String.self, forKey: .reaction)
         skillID = try c.decodeIfPresent(UUID.self, forKey: .skillID)
+        variants = try c.decodeIfPresent([String].self, forKey: .variants) ?? []
+        variantIndex = try c.decodeIfPresent(Int.self, forKey: .variantIndex) ?? 0
     }
 }
 

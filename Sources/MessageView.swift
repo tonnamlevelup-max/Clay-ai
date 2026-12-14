@@ -12,6 +12,8 @@ struct MessageView: View {
     var onOpenArtifact: (Artifact) -> Void = { _ in }
     var skillLabel: String? = nil
     var onReact: (String?) -> Void = { _ in }
+    var onSelectVariant: (Int) -> Void = { _ in }
+    var findHighlight: FindHighlight = .none
 
     @ObservedObject private var speaker = Speaker.shared
     @State private var pdfShare: SharedFile?
@@ -28,11 +30,20 @@ struct MessageView: View {
     @Environment(\.chatTheme) private var chatTheme
 
     var body: some View {
-        if message.role == .user {
-            userMessage
-        } else {
-            assistantMessage
+        Group {
+            if message.role == .user {
+                userMessage
+            } else {
+                assistantMessage
+            }
         }
+        .padding(findHighlight == .none ? 0 : 6)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(findHighlight == .current ? Color.yellow.opacity(0.22)
+                      : (findHighlight == .match ? Color.yellow.opacity(0.08) : Color.clear))
+        )
+        .animation(Theme.quick, value: findHighlight)
     }
 
     // MARK: User
@@ -152,6 +163,26 @@ struct MessageView: View {
 
     private var actionBar: some View {
         HStack(spacing: 4) {
+            if message.variants.count > 1 {
+                HStack(spacing: 2) {
+                    Button {
+                        onSelectVariant(message.variantIndex - 1)
+                    } label: {
+                        Image(systemName: "chevron.left").actionIcon()
+                    }
+                    .disabled(message.variantIndex == 0 || !canAct)
+                    Text("\(message.variantIndex + 1)/\(message.variants.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                    Button {
+                        onSelectVariant(message.variantIndex + 1)
+                    } label: {
+                        Image(systemName: "chevron.right").actionIcon()
+                    }
+                    .disabled(message.variantIndex >= message.variants.count - 1 || !canAct)
+                }
+                .padding(.trailing, 4)
+            }
             if !message.isError {
                 CopyButton(text: message.text)
                 ShareLink(item: message.text) {
@@ -519,4 +550,9 @@ struct SourcesView: View {
             }
         }
     }
+}
+
+
+enum FindHighlight: Equatable {
+    case none, match, current
 }

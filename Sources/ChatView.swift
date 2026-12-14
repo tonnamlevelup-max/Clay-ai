@@ -19,6 +19,17 @@ struct ChatView: View {
     @State private var isAtBottom = true
     @State private var heartBurst = 0
     @State private var activeSkill: Skill?
+    @State private var findActive = false
+    @State private var findQuery = ""
+    @State private var findIndex = 0
+    @State private var showVoiceMode = false
+    @ObservedObject private var actions = AppActions.shared
+
+    private func findMatches(_ conv: Conversation) -> [UUID] {
+        let q = findQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        guard findActive, !q.isEmpty else { return [] }
+        return conv.messages.filter { $0.text.lowercased().contains(q) }.map { $0.id }
+    }
 
     /// Text after "/" while the user is typing a skill command.
     private var slashQuery: String? {
@@ -57,9 +68,25 @@ struct ChatView: View {
                 }
             }
 
-            ComposerView(text: $input, images: $pendingImages, files: $pendingFiles, skill: $activeSkill, onSend: send)
+            ComposerView(text: $input, images: $pendingImages, files: $pendingFiles, skill: $activeSkill, onSend: send,
+                         onVoiceMode: { showVoiceMode = true })
         }
         .background(ChatBackground(theme: chatTheme))
+        .fullScreenCover(isPresented: $showVoiceMode) {
+            VoiceModeView(onSend: { text in
+                input = text
+                send()
+            })
+            .environmentObject(store)
+            .environmentObject(settings)
+            .preferredColorScheme(settings.appearance.colorScheme)
+        }
+        .onChange(of: store.currentID) {
+            findActive = false
+            findQuery = ""
+        }
+        .onChange(of: actions.pending) { consumeAction() }
+        .onAppear { consumeAction() }
         .overlay(HeartBurst(trigger: heartBurst))
         .environment(\.chatTheme, chatTheme)
         .sheet(item: $editingMessage) { msg in
@@ -157,6 +184,11 @@ struct ChatView: View {
                 Label("แชร์", systemImage: "square.and.arrow.up")
             }
             Button {
+                withAnimation(Theme.spring) { findActive = true }
+            } label: {
+                Label("ค้นหาในแชต", systemImage: "magnifyingglass")
+            }
+            Button {
                 renameText = conv.title
                 showRename = true
             } label: {
@@ -227,6 +259,84 @@ struct ChatView: View {
         }
     }
 
+    private func highlight(for id: UUID, in conv: Conversation) -> FindHighlight {
+        let matches = findMatches(conv)
+        guard let pos = matches.firstIndex(of: id) else { return .none }
+        return pos == min(findIndex, matches.count - 1) ? .current : .match
+    }
+
+    private func findBar(_ conv: Conversation, proxy: ScrollViewProxy) -> some View {
+        let matches = findMatches(conv)
+        return HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.textTertiary)
+                TextField("ค้นหาในแชต", text: $findQuery)
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .onSubmit { jump(matches, by: 1, proxy: proxy) }
+                if !findQuery.isEmpty {
+                    Text(matches.isEmpty ? "0" : "\(min(findIndex, matches.count - 1) + 1)/\(matches.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(Theme.composer, in: Capsule())
+
+            Button { jump(matches, by: -1, proxy: proxy) } label: {
+                Image(systemName: "chevron.up").frame(width: 34, height: 40)
+            }
+            .disabled(matches.isEmpty)
+            Button { jump(matches, by: 1, proxy: proxy) } label: {
+                Image(systemName: "chevron.down").frame(width: 34, height: 40)
+            }
+            .disabled(matches.isEmpty)
+            Button("เสร็จ") {
+                withAnimation(Theme.spring) {
+                    findActive = false
+                    findQuery = ""
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .onChange(of: findQuery) {
+            findIndex = 0
+            let m = findMatches(conv)
+            if let first = m.first {
+                withAnimation(Theme.spring) { proxy.scrollTo(first, anchor: .center) }
+            }
+        }
+    }
+
+    private func jump(_ matches: [UUID], by step: Int, proxy: ScrollViewProxy) {
+        guard !matches.isEmpty else { return }
+        findIndex = (min(findIndex, matches.count - 1) + step + matches.count) % matches.count
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(Theme.spring) { proxy.scrollTo(matches[findIndex], anchor: .center) }
+    }
+
+    /// Runs a pending Siri / Shortcuts / widget / link action.
+    private func consumeAction() {
+        guard let action = actions.pending else { return }
+        actions.pending = nil
+        switch action {
+        case .newChat:
+            startNewChat()
+        case .voice:
+            startNewChat()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showVoiceMode = true }
+        case .ask(let text):
+            startNewChat()
+            input = text
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { send() }
+        }
+    }
+
     private func startNewChat() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         store.newChat(projectID: store.current?.projectID)
@@ -264,7 +374,13 @@ struct ChatView: View {
                                 withAnimation(Theme.spring) {
                                     store.setReaction(reaction, message: msg.id, in: conv.id)
                                 }
-                            }
+                            },
+                            onSelectVariant: { index in
+                                withAnimation(Theme.quick) {
+                                    store.selectVariant(index, message: msg.id)
+                                }
+                            },
+                            findHighlight: highlight(for: msg.id, in: conv)
                         )
                         .id(msg.id)
                         .transition(.rise)
@@ -288,6 +404,12 @@ struct ChatView: View {
                 .animation(Theme.spring, value: conv.messages.count)
             }
             .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .top) {
+                if findActive {
+                    findBar(conv, proxy: proxy)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
             .overlay(alignment: .bottom) {
                 if !isAtBottom {
                     Button {

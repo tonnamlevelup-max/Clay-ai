@@ -13,6 +13,7 @@ struct ComposerView: View {
     @Binding var files: [FileAttachment]
     @Binding var skill: Skill?
     var onSend: () -> Void
+    var onVoiceMode: () -> Void = {}
 
     @StateObject private var speech = SpeechRecognizer()
     @State private var textBeforeDictation = ""
@@ -324,7 +325,7 @@ struct ComposerView: View {
                 if speech.isRecording { speech.stop() }
                 onSend()
             } else {
-                startVoice()
+                onVoiceMode()
             }
         } label: {
             Image(systemName: icon)

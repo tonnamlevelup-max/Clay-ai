@@ -437,13 +437,28 @@ final class ChatStore: ObservableObject {
     }
 
     /// Removes the last assistant reply and asks again.
+    /// Asks again for the last reply. The old answer is kept so you can flip back with ‹ ›.
     func regenerate(settings: AppSettings) {
         guard !isStreaming, let id = currentID, let i = index(of: id) else { return }
+        var previous: [String] = []
         while let last = conversations[i].messages.last, last.role == .assistant {
+            if previous.isEmpty && !last.isError {
+                previous = last.variants.isEmpty ? [last.text] : last.variants
+            }
             conversations[i].messages.removeLast()
         }
         guard !conversations[i].messages.isEmpty else { return }
-        startStreaming(conversationID: id, settings: settings, generateTitle: false)
+        startStreaming(conversationID: id, settings: settings, generateTitle: false, previousVariants: previous)
+    }
+
+    func selectVariant(_ variant: Int, message messageID: UUID) {
+        guard let id = currentID, let i = index(of: id),
+              let mi = conversations[i].messages.firstIndex(where: { $0.id == messageID }) else { return }
+        let variants = conversations[i].messages[mi].variants
+        guard variants.indices.contains(variant) else { return }
+        conversations[i].messages[mi].variantIndex = variant
+        conversations[i].messages[mi].text = variants[variant]
+        save()
     }
 
     /// Replaces a user message's text, drops everything after it and asks again.
@@ -469,7 +484,9 @@ final class ChatStore: ObservableObject {
         streamTask = nil
     }
 
-    private func startStreaming(conversationID: UUID, settings: AppSettings, generateTitle: Bool) {
+    private var pendingVariants: [UUID: [String]] = [:]
+
+    private func startStreaming(conversationID: UUID, settings: AppSettings, generateTitle: Bool, previousVariants: [String] = []) {
         guard let i = index(of: conversationID) else { return }
         var history = conversations[i].messages.filter { !$0.isError }
         let project = self.project(conversations[i].projectID)
@@ -521,6 +538,7 @@ final class ChatStore: ObservableObject {
         let placeholder = ChatMessage(role: .assistant, text: "", modelName: label(model))
         conversations[i].messages.append(placeholder)
         let messageID = placeholder.id
+        if !previousVariants.isEmpty { pendingVariants[messageID] = previousVariants }
 
         let firstRequest = makeRequest(model)
         let fallbackRequest: ChatRequest? = route.fallback.map { makeRequest($0) }
@@ -613,6 +631,24 @@ final class ChatStore: ObservableObject {
                     m.text = description
                 } else {
                     m.text += "\n\n> ⚠️ หยุดกลางคันเพราะเกิดข้อผิดพลาด: \(description)"
+                }
+            }
+        }
+
+        // Retry: keep earlier answers as variants (or restore the old one if the retry failed).
+        if let previous = pendingVariants.removeValue(forKey: messageID), !previous.isEmpty,
+           let i = index(of: conversationID) {
+            if let mi = conversations[i].messages.firstIndex(where: { $0.id == messageID }) {
+                let m = conversations[i].messages[mi]
+                if m.isError || m.text.isEmpty {
+                    conversations[i].messages[mi].isError = false
+                    conversations[i].messages[mi].text = previous[previous.count - 1]
+                    conversations[i].messages[mi].variants = previous
+                    conversations[i].messages[mi].variantIndex = previous.count - 1
+                } else {
+                    let all = previous + [m.text]
+                    conversations[i].messages[mi].variants = all
+                    conversations[i].messages[mi].variantIndex = all.count - 1
                 }
             }
         }
