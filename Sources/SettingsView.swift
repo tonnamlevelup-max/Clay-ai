@@ -538,6 +538,13 @@ struct CapabilitiesSettings: View {
 
             Section {
                 NavigationLink {
+                    GoogleAccountView()
+                } label: {
+                    SettingLabel(title: "Google",
+                                 detail: GoogleAccount.snapshot.signedIn ? GoogleAccount.snapshot.email : tr("ล็อกอินเพื่อใช้ Gmail และ Google Drive"),
+                                 icon: "person.badge.key")
+                }
+                NavigationLink {
                     ConnectorsView()
                 } label: {
                     SettingLabel(title: "Connectors",

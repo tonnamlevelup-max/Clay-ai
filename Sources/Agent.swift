@@ -48,10 +48,21 @@ enum AgentKind: String, CaseIterable {
     case chatsSearch = "chats.search"
     case mcp
     case codeRun = "code.run"
+    case gmailSearch = "gmail.search"
+    case gmailRead = "gmail.read"
+    case gmailDraft = "gmail.draft"
+    case gmailSend = "gmail.send"
+    case driveSearch = "drive.search"
+    case driveRead = "drive.read"
+    case driveCreate = "drive.create"
     case unknown
 
     /// Looks something up; the result goes back to the AI, which then answers.
-    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind || self == .browser || self == .chatsSearch || self == .mcp || self == .codeRun }
+    var isRead: Bool { self == .calendarRead || self == .reminderRead || self == .contactsFind || self == .browser || self == .chatsSearch || self == .mcp || self == .codeRun || isGoogle }
+
+    var isGoogle: Bool {
+        [.gmailSearch, .gmailRead, .gmailDraft, .gmailSend, .driveSearch, .driveRead, .driveCreate].contains(self)
+    }
     /// Leaves Clay for another app (or a send sheet).
     var opensApp: Bool { [.maps, .open, .call, .message, .shortcut].contains(self) }
     var canUndo: Bool { [.calendarCreate, .reminderCreate, .alarm, .timer].contains(self) }
@@ -72,6 +83,11 @@ enum AgentKind: String, CaseIterable {
         case .chatsSearch: return "text.magnifyingglass"
         case .mcp: return "puzzlepiece.extension"
         case .codeRun: return "chevron.left.forwardslash.chevron.right"
+        case .gmailSearch, .gmailRead: return "envelope"
+        case .gmailDraft: return "envelope.badge"
+        case .gmailSend: return "paperplane"
+        case .driveSearch, .driveRead: return "externaldrive"
+        case .driveCreate: return "doc.badge.plus"
         case .unknown: return "questionmark.circle"
         }
     }
@@ -94,6 +110,13 @@ enum AgentKind: String, CaseIterable {
         case .chatsSearch: return tr("ค้นแชตเก่า")
         case .mcp: return "Connector"
         case .codeRun: return tr("รันโค้ด")
+        case .gmailSearch: return tr("ค้นหาอีเมล")
+        case .gmailRead: return tr("อ่านอีเมล")
+        case .gmailDraft: return tr("ร่างอีเมลใน Gmail")
+        case .gmailSend: return tr("ส่งอีเมล")
+        case .driveSearch: return tr("ค้นหาใน Drive")
+        case .driveRead: return tr("อ่านไฟล์ใน Drive")
+        case .driveCreate: return tr("สร้าง Google Doc")
         case .unknown: return tr("คำสั่ง")
         }
     }
@@ -301,6 +324,8 @@ final class AgentExecutor {
         switch action.kind {
         case .mcp: return await mcp(action, confirmed: confirmed)
         case .codeRun: return await runCode(action)
+        case .gmailSearch, .gmailRead, .gmailDraft, .gmailSend, .driveSearch, .driveRead, .driveCreate:
+            return await google(action, confirmed: confirmed)
         case .browser: return await browser(action, settings: settings, key: key)
         case .chatsSearch:
             guard let query = action.attr("query") ?? action.trimmedBody else { return failed(tr("ไม่มีคำค้นหา")) }
@@ -338,6 +363,58 @@ final class AgentExecutor {
             return true
         default:
             return false
+        }
+    }
+
+    // MARK: Google
+
+    private func google(_ a: AgentAction, confirmed: Bool) async -> Outcome {
+        let g = GoogleAccount.shared
+        guard g.isSignedIn else {
+            return failed(tr("ยังไม่ได้ล็อกอิน Google (ตั้งค่า → ความสามารถ → Google)"))
+        }
+        if a.kind.rawValue.hasPrefix("gmail") && !g.hasGmail { return failed(tr("ยังไม่ได้อนุญาต Gmail ล็อกอิน Google ใหม่แล้วเปิด Gmail")) }
+        if a.kind.rawValue.hasPrefix("drive") && !g.hasDrive { return failed(tr("ยังไม่ได้อนุญาต Drive ล็อกอิน Google ใหม่แล้วเปิด Google Drive")) }
+        do {
+            switch a.kind {
+            case .gmailSearch:
+                let query = a.attr("query") ?? a.trimmedBody ?? "in:inbox"
+                let report = try await g.gmailSearch(query, max: Int(a.attr("max") ?? "") ?? 10)
+                return Outcome(result: AgentResult(status: .done, detail: query), report: report)
+            case .gmailRead:
+                guard let id = a.attr("id") else { return failed(tr("ไม่ได้ระบุอีเมลที่จะอ่าน")) }
+                let report = try await g.gmailRead(id)
+                let subject = report.components(separatedBy: "\n").first { $0.hasPrefix("Subject: ") }?.replacingOccurrences(of: "Subject: ", with: "") ?? id
+                return Outcome(result: AgentResult(status: .done, detail: subject), report: report)
+            case .gmailDraft, .gmailSend:
+                guard let to = a.attr("to"), to.contains("@") else { return failed(tr("ไม่มีอีเมลผู้รับ")) }
+                let subject = a.attr("subject") ?? ""
+                let body = a.trimmedBody ?? ""
+                let detail = "\(to) · " + (subject.isEmpty ? String(body.prefix(50)) : subject)
+                let send = a.kind == .gmailSend
+                if send && !confirmed {
+                    return Outcome(result: AgentResult(status: .ready, detail: detail + " · " + tr("รอคุณกดอนุญาต")))
+                }
+                let report = try await g.gmailCompose(to: to, subject: subject, body: body, send: send)
+                return Outcome(result: AgentResult(status: .done, detail: detail), report: report)
+            case .driveSearch:
+                let query = a.attr("query") ?? a.trimmedBody ?? ""
+                let report = try await g.driveSearch(query)
+                return Outcome(result: AgentResult(status: .done, detail: query.isEmpty ? tr("ไฟล์ล่าสุด") : query), report: report)
+            case .driveRead:
+                guard let id = a.attr("id") else { return failed(tr("ไม่ได้ระบุไฟล์ที่จะอ่าน")) }
+                let report = try await g.driveRead(id)
+                let name = report.components(separatedBy: "\n").first?.replacingOccurrences(of: "File: ", with: "") ?? id
+                return Outcome(result: AgentResult(status: .done, detail: name), report: report)
+            case .driveCreate:
+                let title = a.attr("title") ?? "Clay"
+                let report = try await g.driveCreateDoc(title: title, text: a.trimmedBody ?? "")
+                return Outcome(result: AgentResult(status: .done, detail: title), report: report)
+            default:
+                return failed(tr("ไม่รู้จักคำสั่งนี้"))
+            }
+        } catch {
+            return failed(error.localizedDescription)
         }
     }
 
@@ -1026,6 +1103,9 @@ struct AgentActionCard: View {
             return [action.attr("to"), action.trimmedBody].compactMap { $0 }.joined(separator: " · ")
         case .shortcut: return action.attr("name") ?? ""
         case .mcp: return [action.attr("server"), action.attr("tool")].compactMap { $0 }.joined(separator: " · ")
+        case .gmailSearch, .driveSearch: return action.attr("query") ?? ""
+        case .gmailDraft, .gmailSend: return [action.attr("to"), action.attr("subject")].compactMap { $0 }.joined(separator: " · ")
+        case .driveCreate: return action.attr("title") ?? ""
         case .alarm: return [action.attr("label"), action.attr("time")].compactMap { $0 }.joined(separator: " · ")
         case .timer: return action.attr("label") ?? ""
         case .contactsFind: return action.attr("name") ?? ""
@@ -1116,7 +1196,7 @@ struct AgentActionCard: View {
             } else if r.status == .failed {
                 pill(tr("ลองใหม่")) { perform() }
             } else if r.status == .ready || (r.status == .done && kind.opensApp) {
-                pill(r.status == .ready ? (kind == .mcp ? tr("อนุญาต") : tr("เปิด")) : tr("เปิดอีกครั้ง"),
+                pill(r.status == .ready ? ((kind == .mcp || kind == .gmailSend) ? tr("อนุญาต") : tr("เปิด")) : tr("เปิดอีกครั้ง"),
                      primary: r.status == .ready) { perform() }
             } else if kind.canUndo && r.undoID != nil && !r.undone {
                 pill(tr("เลิกทำ")) {

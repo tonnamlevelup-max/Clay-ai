@@ -180,6 +180,7 @@ final class AppSettings: ObservableObject {
         if agentEnabled && needs.agent {
             parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp, browser: browserEnabled))
             if let connectors = ConnectorPrompt.instructions() { parts.append(connectors) }
+            if let google = GooglePrompt.instructions() { parts.append(google) }
         }
         let skipped = [
             artifactsEnabled && !needs.artifacts ? "build apps, web pages, documents and code as artifacts" : nil,
@@ -332,6 +333,8 @@ struct PromptNeeds {
         "เว็บ", "เบราว์เซอร์", "browser", "web", "site", "http", ".com", ".co.th", "ราคา", "price", "รอบหนัง", "showtime", "shopee", "lazada",
         "แชทเก่า", "แชตเก่า", "เคยคุย", "เคยถาม", "เคยบอก", "ครั้งก่อน", "past chat", "we talked", "last time", "earlier chat",
         "เบอร์", "รายชื่อ", "contact", "phone",
+        // Google
+        "gmail", "inbox", "จดหมาย", "เมล", "drive", "ไดรฟ์", "google doc", "กูเกิลด็อก", "ชีต", "sheet", "เอกสารใน",
         // running code
         "คำนวณ", "calculate", "รันโค้ด", "run code", "run this", "รันให้", "วิเคราะห์ข้อมูล", "analyze", "จำลอง", "simulate",
         "python", "javascript", "สุ่ม", "random", "ความน่าจะเป็น", "probability",
