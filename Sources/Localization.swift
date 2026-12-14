@@ -323,6 +323,7 @@ enum L10n {
         "✨ ให้ AI ช่วยเขียนคำสั่ง": "✨ Write instructions with AI",
         "🖼️ รูปภาพ %@ รูป\n\n": "🖼️ %@ image(s)\n\n",
         "ภาษาที่พูด": "Spoken language",
+        "เปิดไมโครโฟนไม่ได้ ลองใหม่อีกครั้ง": "Couldn't start the microphone. Please try again.",
         "เชื่อมต่อไม่ได้": "Couldn't connect",
         "กำลังเชื่อมต่อ…": "Connecting…",
         "ปิดไมค์อยู่": "Mic is off",

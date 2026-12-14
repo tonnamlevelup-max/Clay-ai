@@ -375,6 +375,7 @@ struct LiveVoiceView: View {
     @StateObject private var live = GeminiLiveSession()
     @StateObject private var camera = CameraFeed()
     @State private var breathe = false
+    @State private var showDebug = false
     private let frameTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var statusText: String {
@@ -412,6 +413,8 @@ struct LiveVoiceView: View {
                 header
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
+
+                if showDebug { debugPanel.padding(.horizontal, 20) }
 
                 Spacer()
 
@@ -485,11 +488,33 @@ struct LiveVoiceView: View {
                     .frame(width: 7, height: 7)
                 Text("Gemini Live · \(settings.liveVoiceName)")
                     .font(.footnote.weight(.medium))
+                Image(systemName: showDebug ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
             }
             .foregroundStyle(onCamera ? Color.white.opacity(0.9) : Theme.textSecondary)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(Theme.quick) { showDebug.toggle() } }
             Spacer()
             CircleButton(icon: "xmark") { close() }
         }
+    }
+
+    /// Troubleshooting numbers: is the mic sending, is Gemini answering?
+    private var debugPanel: some View {
+        let d = live.debug
+        return VStack(alignment: .leading, spacing: 3) {
+            Text("model: \(live.modelName)")
+            Text("mic: \(d.micFormat) · level \(String(format: "%.2f", live.inputLevel))")
+            Text("sent: \(d.chunksSent) · received: \(d.messagesIn) · audio: \(d.audioChunksIn)")
+            Text("last: \(d.lastEvent)").lineLimit(2)
+            if !d.closeReason.isEmpty { Text("closed: \(d.closeReason)").lineLimit(3) }
+        }
+        .font(.system(size: 11, design: .monospaced))
+        .foregroundStyle(onCamera ? Color.white : Theme.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(onCamera ? Color.black.opacity(0.4) : Theme.composer))
+        .textSelection(.enabled)
     }
 
     @ViewBuilder

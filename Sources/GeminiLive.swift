@@ -19,6 +19,18 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         didSet { muted = isMuted }
     }
 
+    /// Live numbers for the troubleshooting panel (tap the top bar in voice mode).
+    struct Debug: Equatable {
+        var micFormat = "-"
+        var chunksSent = 0
+        var messagesIn = 0
+        var audioChunksIn = 0
+        var lastEvent = "-"
+        var closeReason = ""
+    }
+    @Published var debug = Debug()
+    private var chunksSentAudioThread = 0
+
     /// Called on the main thread when a turn finishes: (what the user said, what Gemini said).
     var onTurn: ((String, String) -> Void)?
 
@@ -44,8 +56,6 @@ final class GeminiLiveSession: NSObject, ObservableObject {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
-    private let sendFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
-    private var converter: AVAudioConverter?
     private var audioRunning = false
 
     private var apiKey = ""
@@ -69,6 +79,8 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         self.voice = voice
         modelIndex = 0
         closedByUser = false
+        debug = Debug()
+        chunksSentAudioThread = 0
         openSocket()
     }
 
@@ -165,17 +177,21 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         stopAudio()
         commitTurn()
         socket = nil
+        debug.closeReason = reason
         state = setupDone ? .ended : .failed(reason)
     }
 
     private func handle(_ json: [String: Any]) {
+        debug.messagesIn += 1
+        debug.lastEvent = json.keys.sorted().joined(separator: ",")
         if json["setupComplete"] != nil {
             setupDone = true
             state = .ready
-            startAudio()
+            requestMicThenStart()
             return
         }
         guard let content = json["serverContent"] as? [String: Any] else { return }
+        debug.lastEvent = "serverContent: " + content.keys.sorted().joined(separator: ",")
 
         if let input = content["inputTranscription"] as? [String: Any], let text = input["text"] as? String, !text.isEmpty {
             if turnFinished {
@@ -197,6 +213,7 @@ final class GeminiLiveSession: NSObject, ObservableObject {
                 if let inline = part["inlineData"] as? [String: Any],
                    let b64 = inline["data"] as? String,
                    let audio = Data(base64Encoded: b64) {
+                    debug.audioChunksIn += 1
                     play(audio)
                 }
             }
@@ -223,8 +240,21 @@ final class GeminiLiveSession: NSObject, ObservableObject {
 
     // MARK: Audio
 
+    private func requestMicThenStart() {
+        AVAudioApplication.requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if granted {
+                    self.startAudio()
+                } else {
+                    self.state = .failed(tr("ยังไม่ได้อนุญาตไมโครโฟน เปิดได้ที่ ตั้งค่า → Clay"))
+                }
+            }
+        }
+    }
+
     private func startAudio() {
-        guard !audioRunning else { return }
+        guard !audioRunning, socket != nil else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
@@ -238,7 +268,11 @@ final class GeminiLiveSession: NSObject, ObservableObject {
             engine.connect(player, to: engine.mainMixerNode, format: playFormat)
 
             let inFormat = input.outputFormat(forBus: 0)
-            converter = AVAudioConverter(from: inFormat, to: sendFormat)
+            debug.micFormat = "\(Int(inFormat.sampleRate)) Hz · \(inFormat.channelCount) ch"
+            guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
+                state = .failed(tr("เปิดไมโครโฟนไม่ได้ ลองใหม่อีกครั้ง"))
+                return
+            }
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
                 self?.process(buffer)
@@ -266,35 +300,51 @@ final class GeminiLiveSession: NSObject, ObservableObject {
 
     /// Mic audio → 16 kHz 16-bit mono PCM → Gemini.
     private func process(_ buffer: AVAudioPCMBuffer) {
-        guard let converter = converter, !muted else {
+        let frames = Int(buffer.frameLength)
+        let rate = buffer.format.sampleRate
+        guard frames > 1, rate > 0 else { return }
+        if muted {
             DispatchQueue.main.async { self.inputLevel = 0 }
             return
         }
-        let ratio = sendFormat.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let out = AVAudioPCMBuffer(pcmFormat: sendFormat, frameCapacity: capacity) else { return }
-        var fed = false
-        var error: NSError?
-        converter.convert(to: out, error: &error) { _, status in
-            if fed {
-                status.pointee = .noDataNow
-                return nil
-            }
-            fed = true
-            status.pointee = .haveData
-            return buffer
-        }
-        guard error == nil, out.frameLength > 0, let channel = out.int16ChannelData else { return }
-        let frames = Int(out.frameLength)
-        let data = Data(bytes: channel[0], count: frames * 2)
 
-        var sum: Float = 0
-        for i in 0..<frames {
-            let v = Float(channel[0][i]) / 32768
-            sum += v * v
+        // Read the first channel as floats, whatever the mic's format is.
+        let stride = max(1, buffer.stride)
+        var mono = [Float](repeating: 0, count: frames)
+        if let f = buffer.floatChannelData {
+            for i in 0..<frames { mono[i] = f[0][i * stride] }
+        } else if let p = buffer.int16ChannelData {
+            for i in 0..<frames { mono[i] = Float(p[0][i * stride]) / 32768 }
+        } else if let p = buffer.int32ChannelData {
+            for i in 0..<frames { mono[i] = Float(p[0][i * stride]) / 2147483648 }
+        } else {
+            return
         }
-        let level = min(1, sqrt(sum / Float(frames)) * 6)
-        DispatchQueue.main.async { self.inputLevel = level }
+
+        // Resample to 16 kHz (linear) and convert to 16-bit.
+        let step = rate / 16000
+        var samples: [Int16] = []
+        samples.reserveCapacity(Int(Double(frames) / step) + 2)
+        var pos = 0.0
+        var sum: Float = 0
+        while pos < Double(frames - 1) {
+            let i = Int(pos)
+            let t = Float(pos - Double(i))
+            let v = max(-1, min(1, mono[i] * (1 - t) + mono[i + 1] * t))
+            sum += v * v
+            samples.append(Int16(v * 32767))
+            pos += step
+        }
+        guard !samples.isEmpty else { return }
+        let data = samples.withUnsafeBufferPointer { Data(buffer: $0) }
+
+        let level = min(1, sqrt(sum / Float(samples.count)) * 6)
+        chunksSentAudioThread += 1
+        let sent = chunksSentAudioThread
+        DispatchQueue.main.async {
+            self.inputLevel = level
+            self.debug.chunksSent = sent
+        }
 
         sendJSON(["realtimeInput": ["audio": ["mimeType": "audio/pcm;rate=16000", "data": data.base64EncodedString()]]])
     }
