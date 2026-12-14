@@ -470,6 +470,12 @@ struct CapabilitiesSettings: View {
                 Toggle(isOn: $settings.artifactsEnabled) {
                     SettingLabel(title: "Artifacts", detail: "สร้างหน้าเว็บ แอป แผนภาพ และเอกสารแยกเป็นการ์ด", icon: "square.stack.3d.up")
                 }
+                Toggle(isOn: $settings.inlineVisualsEnabled) {
+                    SettingLabel(title: "กราฟและแผนภาพในคำตอบ", detail: "ให้ AI วาดกราฟ แผนภาพ และภาพประกอบแทรกในคำตอบทันที", icon: "chart.xyaxis.line")
+                }
+                Toggle(isOn: $settings.fileCreationEnabled) {
+                    SettingLabel(title: "สร้างไฟล์", detail: "ให้ AI สร้างไฟล์ให้ดาวน์โหลด เช่น CSV (เปิดใน Excel), Markdown, โค้ด", icon: "doc.badge.plus")
+                }
                 Toggle(isOn: $settings.showThinking) {
                     SettingLabel(title: "แสดงความคิด", detail: "ดูขั้นตอนการคิดของ AI ก่อนตอบ", icon: "sparkles")
                 }

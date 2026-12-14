@@ -13,6 +13,17 @@ struct MessageView: View {
     var onReact: (String?) -> Void = { _ in }
 
     @ObservedObject private var speaker = Speaker.shared
+    @State private var pdfShare: SharedFile?
+
+    private func exportPDF() {
+        let firstLine = message.text
+            .split(separator: "\n")
+            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.hasPrefix("<") }
+            .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "#* ")) } ?? "Clay"
+        if let url = FileExporter.pdf(for: message.text, title: String(firstLine.prefix(60))) {
+            pdfShare = SharedFile(url: url)
+        }
+    }
     @Environment(\.chatTheme) private var chatTheme
 
     var body: some View {
@@ -103,6 +114,11 @@ struct MessageView: View {
                             } label: {
                                 Label("คัดลอก", systemImage: "doc.on.doc")
                             }
+                            Button {
+                                exportPDF()
+                            } label: {
+                                Label("ส่งออกเป็น PDF", systemImage: "doc.richtext")
+                            }
                         }
                     }
             }
@@ -119,6 +135,10 @@ struct MessageView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(Theme.quick, value: isStreaming)
+        .sheet(item: $pdfShare) { item in
+            ShareSheet(items: [item.url])
+                .presentationDetents([.medium, .large])
+        }
     }
 
     private var actionBar: some View {

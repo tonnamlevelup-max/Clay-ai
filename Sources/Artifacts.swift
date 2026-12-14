@@ -68,14 +68,33 @@ struct ArtifactSummary: Identifiable {
     var id: String { artifact.id }
 }
 
+/// A chart or small diagram shown directly inside a reply.
+struct InlineVisual: Hashable {
+    var type: String      // chart, mermaid, svg, html
+    var title: String
+    var content: String
+    var isComplete: Bool
+}
+
+/// A downloadable text-based file the AI wrote (CSV, Markdown, code…).
+struct GeneratedFile: Hashable {
+    var name: String
+    var content: String
+    var isComplete: Bool
+}
+
 enum ArtifactSegment: Identifiable {
     case markdown(Int, String)
     case artifact(Int, Artifact)
+    case visual(Int, InlineVisual)
+    case file(Int, GeneratedFile)
 
     var id: Int {
         switch self {
         case .markdown(let i, _): return i
         case .artifact(let i, _): return i
+        case .visual(let i, _): return i
+        case .file(let i, _): return i
         }
     }
 }
@@ -83,8 +102,28 @@ enum ArtifactSegment: Identifiable {
 // MARK: - Parsing
 
 enum ArtifactParser {
-    private static let openRegex = try? NSRegularExpression(pattern: "<artifact\\b([^>]*)>", options: [.caseInsensitive])
+    private static let openRegex = try? NSRegularExpression(pattern: "<(artifact|visual|file)\\b([^>]*)>", options: [.caseInsensitive])
+    private static let tagNames = ["<artifact", "<visual", "<file"]
+
+    private static func containsTag(_ text: String) -> Bool {
+        tagNames.contains { text.range(of: $0, options: .caseInsensitive) != nil }
+    }
     private static let attrRegex = try? NSRegularExpression(pattern: "([A-Za-z_]+)\\s*=\\s*\"([^\"]*)\"")
+
+    static let visualInstructions = """
+    Inline visuals: when a chart or a small diagram would make an answer clearer, embed it right in your reply (not as an artifact):
+    <visual type="chart" title="Short title">{"type":"bar","labels":["Jan","Feb","Mar"],"datasets":[{"label":"Sales","data":[12,19,7]}]}</visual>
+    - chart: JSON only. "type" is bar, line, area or pie. "labels" are the categories; every dataset has a "label" and numeric "data" with one number per label. For pie use one dataset.
+    - mermaid: <visual type="mermaid" title="...">flowchart TD ...</visual> for flowcharts, timelines, sequence or mind-map diagrams.
+    - svg: <visual type="svg" title="...">...</visual> for a small illustration.
+    Use visuals only when they genuinely help, keep them small, and still explain in words. Use artifacts instead for full web pages, apps or long documents.
+    """
+
+    static let fileInstructions = """
+    Files: when the user asks for a file to download or save (a spreadsheet, CSV, text, Markdown, JSON, a code file, an HTML page, etc.), write it as:
+    <file name="descriptive-name.ext">raw file content</file>
+    For spreadsheets use CSV with a header row (it opens in Excel, Numbers and Google Sheets). Put the raw content directly inside the tag, with no code fences. Briefly say what the file contains.
+    """
 
     static let systemInstructions = """
     You can create artifacts: substantial, self-contained content the user may want to view, run, reuse or edit, such as web pages, interactive apps and games, React components, SVG graphics, diagrams, or long documents. Do not use artifacts for short code snippets (under ~20 lines), simple answers or conversational replies.
@@ -106,7 +145,7 @@ enum ArtifactParser {
     """
 
     static func segments(_ text: String) -> [ArtifactSegment] {
-        guard text.range(of: "<artifact", options: .caseInsensitive) != nil, let regex = openRegex else {
+        guard containsTag(text), let regex = openRegex else {
             let visible = trimPartialTag(text)
             return visible.isEmpty ? [] : [.markdown(0, visible)]
         }
@@ -128,13 +167,35 @@ enum ArtifactParser {
                 }
             }
 
-            let attrs = attributes(ns.substring(with: open.range(at: 1)))
+            let tag = ns.substring(with: open.range(at: 1)).lowercased()
+            let attrs = attributes(ns.substring(with: open.range(at: 2)))
             let contentStart = open.range.location + open.range.length
-            let closeRange = ns.range(of: "</artifact>", options: .caseInsensitive,
+            let closeRange = ns.range(of: "</\(tag)>", options: .caseInsensitive,
                                       range: NSRange(location: contentStart, length: ns.length - contentStart))
             let complete = closeRange.location != NSNotFound
             let contentEnd = complete ? closeRange.location : ns.length
             let raw = ns.substring(with: NSRange(location: contentStart, length: contentEnd - contentStart))
+
+            if tag == "visual" {
+                let vtype = (attrs["type"] ?? "chart").lowercased()
+                result.append(.visual(counter, InlineVisual(
+                    type: ["chart", "mermaid", "svg", "html"].contains(vtype) ? vtype : "html",
+                    title: attrs["title"] ?? "",
+                    content: cleanContent(raw),
+                    isComplete: complete)))
+                counter += 1
+                cursor = complete ? closeRange.location + closeRange.length : ns.length
+                continue
+            }
+            if tag == "file" {
+                result.append(.file(counter, GeneratedFile(
+                    name: attrs["name"] ?? "file.txt",
+                    content: cleanContent(raw),
+                    isComplete: complete)))
+                counter += 1
+                cursor = complete ? closeRange.location + closeRange.length : ns.length
+                continue
+            }
 
             let type = (attrs["type"] ?? "html").lowercased()
             let artifact = Artifact(
@@ -153,9 +214,11 @@ enum ArtifactParser {
         if cursor < ns.length {
             var md = ns.substring(from: cursor)
             // Hide a half-streamed opening tag like "<artifact id=" until it is complete.
-            if let r = md.range(of: "<artifact", options: [.backwards, .caseInsensitive]),
-               !md[r.lowerBound...].contains(">") {
-                md = String(md[..<r.lowerBound])
+            for name in tagNames {
+                if let r = md.range(of: name, options: [.backwards, .caseInsensitive]),
+                   !md[r.lowerBound...].contains(">") {
+                    md = String(md[..<r.lowerBound])
+                }
             }
             md = trimPartialTag(md)
             if !md.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -169,7 +232,7 @@ enum ArtifactParser {
     private static func trimPartialTag(_ text: String) -> String {
         guard let lt = text.lastIndex(of: "<") else { return text }
         let tail = text[lt...].lowercased()
-        if tail.count <= "<artifact".count, "<artifact".hasPrefix(tail) {
+        for name in tagNames where tail.count <= name.count && name.hasPrefix(tail) {
             return String(text[..<lt])
         }
         return text
@@ -221,6 +284,8 @@ enum ArtifactParser {
             switch seg {
             case .markdown(_, let t): return t
             case .artifact(_, let a): return "\n(\(a.title))\n"
+            case .visual(_, let v): return v.title.isEmpty ? "" : "\n(\(v.title))\n"
+            case .file(_, let f): return "\n(\(f.name))\n"
             }
         }.joined()
     }
@@ -427,6 +492,10 @@ struct MessageBodyView: View {
                     MarkdownView(text: t)
                 case .artifact(_, let a):
                     ArtifactCard(artifact: a) { onOpenArtifact(a) }
+                case .visual(_, let v):
+                    InlineVisualView(visual: v)
+                case .file(_, let f):
+                    GeneratedFileCard(file: f)
                 }
             }
         }
