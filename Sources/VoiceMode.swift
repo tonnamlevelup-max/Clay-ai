@@ -383,7 +383,7 @@ struct LiveVoiceView: View {
         case .idle, .connecting: return tr("กำลังเชื่อมต่อ…")
         case .ready:
             if live.isMuted { return tr("ปิดไมค์อยู่") }
-            if live.isModelSpeaking { return tr("พูดแทรกได้เลย") }
+            if live.isModelSpeaking { return live.canBargeIn ? tr("พูดแทรกได้เลย") : tr("แตะวงกลมเพื่อขัดจังหวะ") }
             return tr("พูดได้เลย ฉันกำลังฟัง")
         case .failed: return tr("เชื่อมต่อไม่สำเร็จ")
         case .ended: return tr("จบการสนทนาแล้ว")
@@ -421,6 +421,12 @@ struct LiveVoiceView: View {
                 orb
                     .scaleEffect(camera.isOn ? 0.5 : 1)
                     .animation(Theme.spring, value: camera.isOn)
+                    .onTapGesture {
+                        if live.isModelSpeaking {
+                            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                            live.interruptPlayback()
+                        }
+                    }
 
                 Text(statusText)
                     .font(.headline)

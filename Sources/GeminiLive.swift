@@ -1,4 +1,5 @@
 import AVFoundation
+import QuartzCore
 import Foundation
 import UIKit
 
@@ -29,6 +30,8 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         var closeReason = ""
     }
     @Published var debug = Debug()
+    /// False when echo cancellation isn't available (then tap the circle to interrupt).
+    @Published var canBargeIn = true
     private var chunksSentAudioThread = 0
 
     /// Called on the main thread when a turn finishes: (what the user said, what Gemini said).
@@ -53,8 +56,12 @@ final class GeminiLiveSession: NSObject, ObservableObject {
 
     private var socket: URLSessionWebSocketTask?
     private lazy var urlSession = URLSession(configuration: .default)
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private var engine = AVAudioEngine()
+    private var player = AVAudioPlayerNode()
+    /// No echo cancellation available: mute the mic while Gemini talks so it doesn't hear itself.
+    private var halfDuplex = false
+    private var modelSpeakingFlag = false          // read on the audio thread
+    private var micGateUntil: CFTimeInterval = 0   // read on the audio thread
     private let playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24000, channels: 1, interleaved: false)!
     private var audioRunning = false
 
@@ -254,27 +261,40 @@ final class GeminiLiveSession: NSObject, ObservableObject {
     }
 
     private func startAudio() {
+        startAudio(echoCancellation: true)
+    }
+
+    /// Starts mic + speaker. First with iOS echo cancellation (so you can talk over Gemini);
+    /// if the mic delivers nothing that way, starts again without it.
+    private func startAudio(echoCancellation: Bool) {
         guard !audioRunning, socket != nil else { return }
+        halfDuplex = !echoCancellation
+        canBargeIn = echoCancellation
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setCategory(.playAndRecord,
+                                    mode: echoCancellation ? .voiceChat : .default,
+                                    options: [.defaultToSpeaker, .allowBluetooth])
             try session.setActive(true)
 
+            engine = AVAudioEngine()
+            player = AVAudioPlayerNode()
             let input = engine.inputNode
-            // Echo cancellation, so Gemini doesn't hear itself through the speaker.
-            try? input.setVoiceProcessingEnabled(true)
+            if echoCancellation {
+                try? input.setVoiceProcessingEnabled(true)
+            }
 
-            if player.engine == nil { engine.attach(player) }
+            engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: playFormat)
 
             let inFormat = input.outputFormat(forBus: 0)
-            debug.micFormat = "\(Int(inFormat.sampleRate)) Hz · \(inFormat.channelCount) ch"
+            debug.micFormat = "\(Int(inFormat.sampleRate)) Hz · \(inFormat.channelCount) ch · " + (echoCancellation ? "AEC" : "half-duplex")
             guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else {
                 state = .failed(tr("เปิดไมโครโฟนไม่ได้ ลองใหม่อีกครั้ง"))
                 return
             }
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
+            input.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
                 self?.process(buffer)
             }
             engine.prepare()
@@ -282,8 +302,35 @@ final class GeminiLiveSession: NSObject, ObservableObject {
             player.play()
             audioRunning = true
         } catch {
-            state = .failed(error.localizedDescription)
+            if echoCancellation {
+                tearDownEngine()
+                startAudio(echoCancellation: false)
+            } else {
+                state = .failed(error.localizedDescription)
+            }
+            return
         }
+
+        // Watchdog: no mic audio after a moment → try the other way.
+        let before = chunksSentAudioThread
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self = self, self.audioRunning, self.chunksSentAudioThread == before else { return }
+            if echoCancellation {
+                self.tearDownEngine()
+                self.startAudio(echoCancellation: false)
+            } else if self.chunksSentAudioThread == 0 {
+                self.state = .failed(tr("เปิดไมโครโฟนไม่ได้ ลองใหม่อีกครั้ง"))
+                self.stopAudio()
+            }
+        }
+    }
+
+    private func tearDownEngine() {
+        engine.inputNode.removeTap(onBus: 0)
+        player.stop()
+        engine.stop()
+        if halfDuplex == false { try? engine.inputNode.setVoiceProcessingEnabled(false) }
+        audioRunning = false
     }
 
     private func stopAudio() {
@@ -303,7 +350,7 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         let frames = Int(buffer.frameLength)
         let rate = buffer.format.sampleRate
         guard frames > 1, rate > 0 else { return }
-        if muted {
+        if muted || (halfDuplex && (modelSpeakingFlag || CACurrentMediaTime() < micGateUntil)) {
             DispatchQueue.main.async { self.inputLevel = 0 }
             return
         }
@@ -370,6 +417,7 @@ final class GeminiLiveSession: NSObject, ObservableObject {
 
         pendingBuffers += 1
         isModelSpeaking = true
+        modelSpeakingFlag = true
         let generation = playbackGeneration
         player.scheduleBuffer(buffer) { [weak self] in
             DispatchQueue.main.async {
@@ -377,6 +425,8 @@ final class GeminiLiveSession: NSObject, ObservableObject {
                 self.pendingBuffers = max(0, self.pendingBuffers - 1)
                 if self.pendingBuffers == 0 {
                     self.isModelSpeaking = false
+                    self.modelSpeakingFlag = false
+                    self.micGateUntil = CACurrentMediaTime() + 0.4
                     self.outputLevel = 0
                 }
             }
@@ -384,8 +434,15 @@ final class GeminiLiveSession: NSObject, ObservableObject {
         if !player.isPlaying { player.play() }
     }
 
+    /// Stop Gemini talking (tap the circle). Useful when the mic is muted while it speaks.
+    func interruptPlayback() {
+        stopPlayback()
+    }
+
     /// You started talking over Gemini: drop what it was about to say.
     private func stopPlayback() {
+        modelSpeakingFlag = false
+        micGateUntil = 0
         playbackGeneration += 1
         pendingBuffers = 0
         player.stop()
