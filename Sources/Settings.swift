@@ -76,6 +76,7 @@ final class AppSettings: ObservableObject {
     @Published var memoryEnabled: Bool { didSet { defaults.set(memoryEnabled, forKey: "memoryEnabled") } }
     @Published var hasOnboarded: Bool { didSet { defaults.set(hasOnboarded, forKey: "hasOnboarded") } }
     @Published var appLockEnabled: Bool { didSet { defaults.set(appLockEnabled, forKey: "appLockEnabled") } }
+    @Published var skillsAuto: Bool { didSet { defaults.set(skillsAuto, forKey: "skillsAuto") } }
     @Published var inlineVisualsEnabled: Bool { didSet { defaults.set(inlineVisualsEnabled, forKey: "inlineVisualsEnabled") } }
     @Published var fileCreationEnabled: Bool { didSet { defaults.set(fileCreationEnabled, forKey: "fileCreationEnabled") } }
     @Published var artifactsEnabled: Bool { didSet { defaults.set(artifactsEnabled, forKey: "artifactsEnabled") } }
@@ -112,6 +113,7 @@ final class AppSettings: ObservableObject {
         aboutUser = defaults.string(forKey: "aboutUser") ?? ""
         artifactsEnabled = defaults.object(forKey: "artifactsEnabled") as? Bool ?? true
         inlineVisualsEnabled = defaults.object(forKey: "inlineVisualsEnabled") as? Bool ?? true
+        skillsAuto = defaults.object(forKey: "skillsAuto") as? Bool ?? true
         fileCreationEnabled = defaults.object(forKey: "fileCreationEnabled") as? Bool ?? true
         appLockEnabled = defaults.object(forKey: "appLockEnabled") as? Bool ?? false
         memoryEnabled = defaults.object(forKey: "memoryEnabled") as? Bool ?? true

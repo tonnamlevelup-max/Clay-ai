@@ -10,6 +10,7 @@ struct MessageView: View {
     var onRegenerate: () -> Void
     var onEdit: () -> Void
     var onOpenArtifact: (Artifact) -> Void = { _ in }
+    var skillLabel: String? = nil
     var onReact: (String?) -> Void = { _ in }
 
     @ObservedObject private var speaker = Speaker.shared
@@ -40,6 +41,14 @@ struct MessageView: View {
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
+                if let skillLabel = skillLabel {
+                    Text(skillLabel)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Theme.userBubble.opacity(0.6), in: Capsule())
+                }
                 if !message.images.isEmpty {
                     ImageStrip(images: message.images, alignTrailing: true)
                 }

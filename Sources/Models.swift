@@ -46,9 +46,10 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var modelName: String = ""
     var createdAt: Date = Date()
     var reaction: String? = nil
+    var skillID: UUID? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt, reaction
+        case id, role, text, thinking, images, files, sources, searchQueries, isError, modelName, createdAt, reaction, skillID
     }
 }
 
@@ -68,6 +69,7 @@ extension ChatMessage {
         modelName = try c.decodeIfPresent(String.self, forKey: .modelName) ?? ""
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         reaction = try c.decodeIfPresent(String.self, forKey: .reaction)
+        skillID = try c.decodeIfPresent(UUID.self, forKey: .skillID)
     }
 }
 

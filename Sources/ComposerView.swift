@@ -11,11 +11,13 @@ struct ComposerView: View {
     @Binding var text: String
     @Binding var images: [ImageAttachment]
     @Binding var files: [FileAttachment]
+    @Binding var skill: Skill?
     var onSend: () -> Void
 
     @StateObject private var speech = SpeechRecognizer()
     @State private var textBeforeDictation = ""
     @State private var voiceMode = false
+    @State private var showSkillPicker = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var showCamera = false
@@ -33,11 +35,19 @@ struct ComposerView: View {
     }
 
     private var expanded: Bool {
-        focused || hasContent || speech.isRecording
+        focused || hasContent || speech.isRecording || skill != nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let current = skill {
+                SkillChip(skill: current) {
+                    withAnimation(Theme.spring) { skill = nil }
+                }
+                .padding(.horizontal, 6)
+                .padding(.top, 4)
+                .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
             if !images.isEmpty || !files.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -190,6 +200,13 @@ struct ComposerView: View {
             }
             .ignoresSafeArea()
         }
+        .sheet(isPresented: $showSkillPicker) {
+            SkillPickerSheet { picked in
+                withAnimation(Theme.spring) { skill = picked }
+            }
+            .environmentObject(store)
+            .preferredColorScheme(settings.appearance.colorScheme)
+        }
         .sheet(isPresented: $showModelPicker) {
             ModelPickerView()
                 .environmentObject(settings)
@@ -220,6 +237,13 @@ struct ComposerView: View {
                     showFileImporter = true
                 } label: {
                     Label("ไฟล์", systemImage: "doc")
+                }
+            }
+            Section {
+                Button {
+                    showSkillPicker = true
+                } label: {
+                    Label("Skills", systemImage: "puzzlepiece.extension")
                 }
             }
             Section {

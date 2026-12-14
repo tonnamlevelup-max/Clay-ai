@@ -18,6 +18,13 @@ struct ChatView: View {
     @State private var showArtifactList = false
     @State private var isAtBottom = true
     @State private var heartBurst = 0
+    @State private var activeSkill: Skill?
+
+    /// Text after "/" while the user is typing a skill command.
+    private var slashQuery: String? {
+        guard input.hasPrefix("/"), !input.contains(" "), !input.contains("\n") else { return nil }
+        return String(input.dropFirst())
+    }
 
     private var chatTheme: ChatTheme { store.current?.chatTheme ?? .clay }
     @State private var editingMessage: ChatMessage?
@@ -37,7 +44,20 @@ struct ChatView: View {
                     .transition(.opacity)
             }
 
-            ComposerView(text: $input, images: $pendingImages, files: $pendingFiles, onSend: send)
+            if let q = slashQuery {
+                let matches = store.skillMatches(q)
+                if !matches.isEmpty {
+                    SkillSuggestionList(skills: matches) { picked in
+                        withAnimation(Theme.spring) {
+                            activeSkill = picked
+                            input = ""
+                        }
+                    }
+                    .padding(.bottom, 6)
+                }
+            }
+
+            ComposerView(text: $input, images: $pendingImages, files: $pendingFiles, skill: $activeSkill, onSend: send)
         }
         .background(ChatBackground(theme: chatTheme))
         .overlay(HeartBurst(trigger: heartBurst))
@@ -239,6 +259,7 @@ struct ChatView: View {
                             onOpenArtifact: { artifact in
                                 openArtifact = ArtifactRef(artifactID: artifact.id, content: artifact.content)
                             },
+                            skillLabel: store.skill(msg.skillID).map { "\($0.emoji) \($0.name)" },
                             onReact: { reaction in
                                 withAnimation(Theme.spring) {
                                     store.setReaction(reaction, message: msg.id, in: conv.id)
@@ -323,7 +344,9 @@ struct ChatView: View {
         input = ""
         pendingImages = []
         pendingFiles = []
-        store.send(text: text, images: images, files: files, settings: settings)
+        let skillID = activeSkill?.id
+        activeSkill = nil
+        store.send(text: text, images: images, files: files, skillID: skillID, settings: settings)
 
         // The Thai keyboard (and autocorrect) can commit its unfinished word right after we clear
         // the field, which puts the sent text back. Clear again once the keyboard has settled.

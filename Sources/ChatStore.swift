@@ -126,6 +126,7 @@ final class ChatStore: ObservableObject {
     @Published var streamingMessageID: UUID?
     @Published var projects: [Project] = []
     @Published var memories: [MemoryItem] = []
+    @Published var skills: [Skill] = []
     /// Project for the next new chat (set when starting a chat from a project).
     @Published var pendingProjectID: UUID?
     /// Short-lived notice shown when the AI remembers something new.
@@ -148,6 +149,7 @@ final class ChatStore: ObservableObject {
         load()
         projects = Self.read([Project].self, from: "projects.json") ?? []
         memories = Self.read([MemoryItem].self, from: "memory.json") ?? []
+        skills = Self.read([Skill].self, from: "skills.json") ?? BuiltInSkills.all
     }
 
     // MARK: - Accessors
@@ -286,6 +288,56 @@ final class ChatStore: ObservableObject {
         save()
     }
 
+    // MARK: - Skills
+
+    func skill(_ id: UUID?) -> Skill? {
+        guard let id = id else { return nil }
+        return skills.first { $0.id == id }
+    }
+
+    /// Enabled skills whose command or name matches what's typed after "/".
+    func skillMatches(_ query: String) -> [Skill] {
+        let q = query.lowercased()
+        let enabled = skills.filter { $0.isEnabled }
+        guard !q.isEmpty else { return Array(enabled.prefix(6)) }
+        return Array(enabled.filter { $0.command.hasPrefix(q) || $0.name.lowercased().contains(q) }.prefix(6))
+    }
+
+    func addSkill(_ skill: Skill) {
+        var s = skill
+        var cmd = s.command.isEmpty ? "skill" : s.command
+        var n = 2
+        while skills.contains(where: { $0.command == cmd }) {
+            cmd = "\(s.command)\(n)"
+            n += 1
+        }
+        s.command = cmd
+        skills.append(s)
+        saveSkills()
+    }
+
+    func updateSkill(_ skill: Skill) {
+        guard let i = skills.firstIndex(where: { $0.id == skill.id }) else { return }
+        skills[i] = skill
+        saveSkills()
+    }
+
+    func deleteSkill(_ id: UUID) {
+        guard let i = skills.firstIndex(where: { $0.id == id }) else { return }
+        for f in skills[i].files { FileStore.delete(f) }
+        skills.remove(at: i)
+        saveSkills()
+    }
+
+    func restoreBuiltInSkills() {
+        for b in BuiltInSkills.all where !skills.contains(where: { $0.isBuiltIn && $0.command == b.command }) {
+            skills.append(b)
+        }
+        saveSkills()
+    }
+
+    func saveSkills() { Self.write(skills, to: "skills.json") }
+
     // MARK: - Memory
 
     func addMemory(_ text: String) {
@@ -355,7 +407,7 @@ final class ChatStore: ObservableObject {
 
     // MARK: - Messaging
 
-    func send(text: String, images: [ImageAttachment], files: [FileAttachment] = [], settings: AppSettings) {
+    func send(text: String, images: [ImageAttachment], files: [FileAttachment] = [], skillID: UUID? = nil, settings: AppSettings) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !images.isEmpty || !files.isEmpty, !isStreaming else { return }
 
@@ -375,7 +427,9 @@ final class ChatStore: ObservableObject {
         guard let i = index(of: convID) else { return }
 
         let isFirst = conversations[i].messages.isEmpty
-        conversations[i].messages.append(ChatMessage(role: .user, text: trimmed, images: images, files: files))
+        var userMessage = ChatMessage(role: .user, text: trimmed, images: images, files: files)
+        userMessage.skillID = skillID
+        conversations[i].messages.append(userMessage)
         conversations[i].updatedAt = Date()
         save()
 
@@ -443,6 +497,11 @@ final class ChatStore: ObservableObject {
                 history.insert(knowledge, at: 0)
             }
         }
+
+        let usedSkillIDs = Set(history.compactMap { $0.skillID })
+        let activeSkills = skills.filter { usedSkillIDs.contains($0.id) }
+        let autoSkills = settings.skillsAuto ? skills.filter { $0.isEnabled && !usedSkillIDs.contains($0.id) } : []
+        extras += SkillPrompt.block(active: activeSkills, automatic: autoSkills)
 
         func label(_ m: ModelOption) -> String { isAuto ? "Auto · \(m.name)" : m.name }
 

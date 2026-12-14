@@ -51,6 +51,9 @@ struct SettingsView: View {
                         SettingsRow(icon: "square.grid.2x2", title: "ความสามารถ") {
                             CapabilitiesSettings()
                         }
+                        SettingsRow(icon: "puzzlepiece.extension", title: "Skills", value: "\(store.skills.filter { $0.isEnabled }.count)") {
+                            SkillsSettings()
+                        }
                         SettingsRow(icon: "lock.shield", title: "ความเป็นส่วนตัว", isLast: true) {
                             PrivacySettings()
                         }

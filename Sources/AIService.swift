@@ -331,7 +331,7 @@ enum AIService {
                             "data": data.base64EncodedString()
                         ]
                     ])
-                } else if file.isText, let text = FileStore.text(for: file), !text.isEmpty {
+                } else if file.isText, let text = fileText(file), !text.isEmpty {
                     content.append([
                         "type": "document",
                         "title": file.displayName,
@@ -374,7 +374,7 @@ enum AIService {
             for file in m.files {
                 if file.isPDF, let data = FileStore.data(for: file) {
                     parts.append(["inlineData": ["mimeType": "application/pdf", "data": data.base64EncodedString()]])
-                } else if file.isText, let text = FileStore.text(for: file), !text.isEmpty {
+                } else if file.isText, let text = fileText(file), !text.isEmpty {
                     parts.append(["text": "File: \(file.displayName)\n```\n\(text)\n```"])
                 }
             }
@@ -397,13 +397,23 @@ enum AIService {
         return result
     }
 
+    /// Text of an attached file. Spreadsheets (CSV/TSV) get exact statistics computed by the app first,
+    /// so the model doesn't have to add up numbers itself.
+    private static func fileText(_ file: FileAttachment) -> String? {
+        guard let text = FileStore.text(for: file) else { return nil }
+        if CSVAnalyzer.isTable(file.displayName), let stats = CSVAnalyzer.summary(text, name: file.displayName) {
+            return stats + "\n--- Raw file content ---\n" + text
+        }
+        return text
+    }
+
     /// Text-only chat history in OpenAI format (Groq can't read images or PDFs here).
     private static func openAIMessages(_ messages: [ChatMessage]) -> [[String: Any]] {
         var result: [[String: Any]] = []
         for m in messages {
             var text = m.text.trimmingCharacters(in: .whitespacesAndNewlines)
             for file in m.files {
-                if file.isText, let content = FileStore.text(for: file), !content.isEmpty {
+                if file.isText, let content = fileText(file), !content.isEmpty {
                     text = "File: \(file.displayName)\n```\n\(content)\n```\n\n" + text
                 } else if file.isPDF {
                     text = "[Attached PDF \"\(file.displayName)\" — not readable by this model]\n" + text
