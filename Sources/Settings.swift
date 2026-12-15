@@ -177,6 +177,7 @@ final class AppSettings: ObservableObject {
         if artifactsEnabled && needs.artifacts { parts.append(ArtifactParser.systemInstructions) }
         if inlineVisualsEnabled && needs.visuals { parts.append(ArtifactParser.visualInstructions) }
         if fileCreationEnabled && needs.files { parts.append(ArtifactParser.fileInstructions) }
+        if ImageGenerator.isEnabled && needs.images { parts.append(ImagePrompt.instructions) }
         if agentEnabled && needs.agent {
             parts.append(AgentPrompt.instructions(shortcuts: agentShortcuts, mapsApp: mapsApp, browser: browserEnabled))
             if let connectors = ConnectorPrompt.instructions() { parts.append(connectors) }
@@ -186,6 +187,7 @@ final class AppSettings: ObservableObject {
             artifactsEnabled && !needs.artifacts ? "build apps, web pages, documents and code as artifacts" : nil,
             inlineVisualsEnabled && !needs.visuals ? "draw charts and diagrams" : nil,
             fileCreationEnabled && !needs.files ? "create downloadable files" : nil,
+            ImageGenerator.isEnabled && !needs.images ? "generate pictures (drawings, photos, logos)" : nil,
             agentEnabled && !needs.agent ? "act on the iPhone (calendar, reminders, alarms, maps, opening apps, calls, messages, Shortcuts, a web browser, searching past chats)" : nil,
         ].compactMap { $0 }
         if !skipped.isEmpty {
@@ -301,6 +303,7 @@ struct PromptNeeds {
     var visuals = true
     var files = true
     var agent = true
+    var images = true
 
     static let all = PromptNeeds()
 
@@ -358,7 +361,7 @@ struct PromptNeeds {
         guard let lastUser = messages.last(where: { $0.role == .user }) else { return .all }
         // A follow-up carrying lookup results: the agent is mid-task.
         if lastUser.isHidden {
-            var n = PromptNeeds(artifacts: false, visuals: false, files: false, agent: true)
+            var n = PromptNeeds(artifacts: false, visuals: false, files: false, agent: true, images: false)
             n.inherit(from: messages)
             return n
         }
@@ -366,7 +369,8 @@ struct PromptNeeds {
         func has(_ words: [String]) -> Bool { words.contains { text.contains($0) } }
 
         var n = PromptNeeds(artifacts: has(artifactWords), visuals: has(visualWords), files: has(fileWords),
-                            agent: has(agentWords) || ConnectorPrompt.mentioned(in: text))
+                            agent: has(agentWords) || ConnectorPrompt.mentioned(in: text), images: has(ImagePrompt.words))
+        if !lastUser.images.isEmpty { n.images = true }
         if !lastUser.files.isEmpty { n.files = n.files || has(["แก้", "edit", "สรุป", "summar", "แปลง", "convert"]) ; n.visuals = true }
         n.inherit(from: messages)
         // Short replies ("ok", "ทำเลย", "yes"): keep everything that was in play.
@@ -385,10 +389,11 @@ struct PromptNeeds {
             if t.contains("<visual") { visuals = true }
             if t.contains("<file") { files = true }
             if t.contains("<action") { agent = true }
+            if t.contains("type=\"image") { images = true }
         }
         if deep, let last = recent.last, last.text.count < 600, last.text.contains("?") {
             // The previous answer asked the user something short (e.g. "Want me to do that?"): give the next turn everything.
-            artifacts = true; visuals = true; files = true; agent = true
+            artifacts = true; visuals = true; files = true; agent = true; images = true
         }
     }
 }

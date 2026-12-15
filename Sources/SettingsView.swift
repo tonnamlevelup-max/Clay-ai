@@ -562,6 +562,13 @@ struct CapabilitiesSettings: View {
                                  icon: "puzzlepiece.extension")
                 }
                 NavigationLink {
+                    ImageGenSettingsView()
+                } label: {
+                    SettingLabel(title: tr("สร้างรูปภาพ"),
+                                 detail: ImageGenerator.isEnabled ? ImageGenerator.provider.label : tr("ปิดอยู่"),
+                                 icon: "photo.on.rectangle.angled")
+                }
+                NavigationLink {
                     AgentSettingsView()
                 } label: {
                     SettingLabel(title: "Agent",

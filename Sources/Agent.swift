@@ -55,6 +55,8 @@ enum AgentKind: String, CaseIterable {
     case driveSearch = "drive.search"
     case driveRead = "drive.read"
     case driveCreate = "drive.create"
+    case image
+    case imageEdit = "image.edit"
     case unknown
 
     /// Looks something up; the result goes back to the AI, which then answers.
@@ -88,6 +90,8 @@ enum AgentKind: String, CaseIterable {
         case .gmailSend: return "paperplane"
         case .driveSearch, .driveRead: return "externaldrive"
         case .driveCreate: return "doc.badge.plus"
+        case .image: return "photo"
+        case .imageEdit: return "wand.and.stars"
         case .unknown: return "questionmark.circle"
         }
     }
@@ -117,6 +121,8 @@ enum AgentKind: String, CaseIterable {
         case .driveSearch: return tr("ค้นหาใน Drive")
         case .driveRead: return tr("อ่านไฟล์ใน Drive")
         case .driveCreate: return tr("สร้าง Google Doc")
+        case .image: return tr("สร้างรูปภาพ")
+        case .imageEdit: return tr("แก้รูป")
         case .unknown: return tr("คำสั่ง")
         }
     }
@@ -315,6 +321,8 @@ final class AgentExecutor {
     private let contacts = CNContactStore()
     /// Set by the chat screen: searches past chats and returns (report for the AI, number of chats found).
     var chatSearcher: ((String) -> (report: String, count: Int))?
+    /// Set by the chat screen: pictures in the conversation before a message, newest first.
+    var imageFinder: ((UUID) -> [ImageAttachment])?
 
     private init() {}
 
@@ -324,6 +332,8 @@ final class AgentExecutor {
         switch action.kind {
         case .mcp: return await mcp(action, confirmed: confirmed)
         case .codeRun: return await runCode(action)
+        case .image: return await generateImage(action, settings: settings)
+        case .imageEdit: return await editImage(action, settings: settings, key: key)
         case .gmailSearch, .gmailRead, .gmailDraft, .gmailSend, .driveSearch, .driveRead, .driveCreate:
             return await google(action, confirmed: confirmed)
         case .browser: return await browser(action, settings: settings, key: key)
@@ -419,6 +429,40 @@ final class AgentExecutor {
     }
 
     // MARK: Code
+
+    private func generateImage(_ a: AgentAction, settings: AppSettings) async -> Outcome {
+        guard ImageGenerator.isEnabled else { return failed(tr("ปิดการสร้างรูปภาพอยู่ เปิดได้ที่ ตั้งค่า → สร้างรูปภาพ")) }
+        guard let prompt = a.trimmedBody ?? a.attr("prompt") else { return failed(tr("ไม่มีคำอธิบายรูป")) }
+        do {
+            let img = try await ImageGenerator.generate(prompt: prompt, size: .from(a.attr("size")), geminiKey: settings.apiKey(for: .gemini))
+            var result = AgentResult(status: .done, detail: ImageGenerator.provider.label)
+            result.images = [img]
+            return Outcome(result: result)
+        } catch {
+            return Outcome(result: AgentResult(status: .failed, detail: error.localizedDescription))
+        }
+    }
+
+    private func editImage(_ a: AgentAction, settings: AppSettings, key: String) async -> Outcome {
+        guard ImageGenerator.isEnabled else { return failed(tr("ปิดการสร้างรูปภาพอยู่ เปิดได้ที่ ตั้งค่า → สร้างรูปภาพ")) }
+        guard let instruction = a.trimmedBody ?? a.attr("prompt") else { return failed(tr("ไม่มีคำสั่งแก้รูป")) }
+        let messageID = UUID(uuidString: String(key.split(separator: "#").first ?? "")) ?? UUID()
+        let images = imageFinder?(messageID) ?? []
+        // ref="1" = the newest picture, "2" = the one before it…
+        let pick = max(0, (Int(a.attr("ref") ?? "1") ?? 1) - 1)
+        guard !images.isEmpty, let source = images.indices.contains(pick) ? images[pick] : images.first,
+              let data = ImageStore.data(for: source) else {
+            return failed(tr("ไม่พบรูปที่จะแก้ แนบรูปมาพร้อมข้อความก่อน"))
+        }
+        do {
+            let (img, via) = try await ImageGenerator.edit(imageData: data, instruction: instruction, geminiKey: settings.apiKey(for: .gemini))
+            var result = AgentResult(status: .done, detail: via)
+            result.images = [img]
+            return Outcome(result: result)
+        } catch {
+            return Outcome(result: AgentResult(status: .failed, detail: error.localizedDescription))
+        }
+    }
 
     private func runCode(_ a: AgentAction) async -> Outcome {
         guard let code = a.trimmedBody else { return failed(tr("ไม่มีโค้ดให้รัน")) }
@@ -1142,6 +1186,16 @@ struct AgentActionCard: View {
                             .resizable()
                             .scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .contextMenu {
+                                ShareLink(item: Image(uiImage: img), preview: SharePreview(kind.title, image: Image(uiImage: img))) {
+                                    Label(tr("แชร์หรือบันทึกรูป"), systemImage: "square.and.arrow.up")
+                                }
+                                Button {
+                                    UIPasteboard.general.image = img
+                                } label: {
+                                    Label(tr("คัดลอกรูป"), systemImage: "doc.on.doc")
+                                }
+                            }
                     }
                 }
             }

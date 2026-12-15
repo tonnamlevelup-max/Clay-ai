@@ -17,8 +17,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Clay
-        CFBundleShortVersionString: "9.3"
-        CFBundleVersion: "18"
+        CFBundleShortVersionString: "9.5"
+        CFBundleVersion: "20"
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:
@@ -33,6 +33,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSPhotoLibraryUsageDescription: ใช้เพื่อเลือกรูปส่งให้ AI ดู
+        NSPhotoLibraryAddUsageDescription: ใช้เพื่อบันทึกรูปที่ Clay สร้างลงในรูปภาพของคุณ
         NSCameraUsageDescription: ใช้เพื่อถ่ายรูปส่งให้ AI ดู
         NSMicrophoneUsageDescription: ใช้ไมโครโฟนเพื่อพูดแทนการพิมพ์
         NSSpeechRecognitionUsageDescription: ใช้แปลงเสียงพูดเป็นข้อความ
@@ -70,8 +71,8 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "9.3"
-        CURRENT_PROJECT_VERSION: "18"
+        MARKETING_VERSION: "9.5"
+        CURRENT_PROJECT_VERSION: "20"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
@@ -86,8 +87,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Clay
-        CFBundleShortVersionString: "9.3"
-        CFBundleVersion: "18"
+        CFBundleShortVersionString: "9.5"
+        CFBundleVersion: "20"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -96,8 +97,8 @@ targets:
         PRODUCT_NAME: ClayWidget
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "9.3"
-        CURRENT_PROJECT_VERSION: "18"
+        MARKETING_VERSION: "9.5"
+        CURRENT_PROJECT_VERSION: "20"
         SKIP_INSTALL: "YES"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"

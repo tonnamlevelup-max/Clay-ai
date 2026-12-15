@@ -98,6 +98,9 @@ struct ChatView: View {
             AgentExecutor.shared.chatSearcher = { [weak chatStore] query in
                 chatStore?.searchChats(query) ?? (report: "Not available", count: 0)
             }
+            AgentExecutor.shared.imageFinder = { [weak chatStore] messageID in
+                chatStore?.recentImages(before: messageID) ?? []
+            }
             consumeAction()
         }
         .sheet(item: $store.composeRequest) { request in

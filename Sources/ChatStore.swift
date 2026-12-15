@@ -432,6 +432,18 @@ final class ChatStore: ObservableObject {
         return copy
     }
 
+    /// Pictures the user sent (or Clay made) before this message, newest first. Used by image editing.
+    func recentImages(before messageID: UUID) -> [ImageAttachment] {
+        guard let loc = locate(messageID) else { return [] }
+        var out: [ImageAttachment] = []
+        for m in conversations[loc.conv].messages[..<loc.msg].reversed() {
+            if m.role == .user { out += m.images.reversed() }
+            for (_, r) in m.actionResults.sorted(by: { (Int($0.key) ?? 0) > (Int($1.key) ?? 0) }) { out += r.images }
+            if out.count >= 6 { break }
+        }
+        return out
+    }
+
     private func locate(_ messageID: UUID) -> (conv: Int, msg: Int)? {
         for (ci, c) in conversations.enumerated() {
             if let mi = c.messages.firstIndex(where: { $0.id == messageID }) { return (ci, mi) }
@@ -445,6 +457,11 @@ final class ChatStore: ObservableObject {
     }
 
     /// Runs the actions in a reply that just finished, then hands any lookup results back to the AI.
+    private func messageHasImageAction(_ messageID: UUID) -> Bool {
+        guard let loc = locate(messageID) else { return false }
+        return conversations[loc.conv].messages[loc.msg].text.contains("type=\"image")
+    }
+
     private func runAgentActions(conversationID: UUID, messageID: UUID) {
         guard let settings = agentSettings ?? fallbackSettings, let loc = locate(messageID) else { return }
         let message = conversations[loc.conv].messages[loc.msg]
@@ -908,7 +925,7 @@ final class ChatStore: ObservableObject {
         streamTask = nil
         save()
 
-        if error == nil, settings_agentEnabled() {
+        if error == nil, settings_agentEnabled() || messageHasImageAction(messageID) {
             runAgentActions(conversationID: conversationID, messageID: messageID)
         }
     }
