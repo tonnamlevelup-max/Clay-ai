@@ -146,13 +146,21 @@ struct ComposerView: View {
                     .onTapGesture { closeAttachMenu() }
             }
         }
-        .overlay(alignment: .topLeading) {
-            if showAttachMenu {
-                attachCard
-                    .alignmentGuide(.top) { d in d[.bottom] + 10 }
-                    .padding(.leading, -4)
-            }
+        .overlay(alignment: .top) {
+            // Zero-height anchor on the composer's top edge; the card hangs UPWARD from it.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 0)
+                .overlay(alignment: .bottomLeading) {
+                    if showAttachMenu {
+                        attachCard
+                            .fixedSize()
+                            .padding(.bottom, 10)
+                            .padding(.leading, -4)
+                    }
+                }
         }
+        .zIndex(showAttachMenu ? 10 : 0)
         .animation(Theme.spring, value: expanded)
         .animation(Theme.spring, value: speech.isRecording)
         .padding(.horizontal, 16)
