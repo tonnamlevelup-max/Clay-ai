@@ -427,6 +427,10 @@ struct LiveVoiceView: View {
 
     @StateObject private var live = GeminiLiveSession()
     @StateObject private var camera = CameraFeed()
+    @ObservedObject private var screen = ScreenShareReceiver.shared
+    @AppStorage("screenShareWarned") private var screenShareWarned = false
+    @State private var showShareWarning = false
+    @State private var pickerTrigger = 0
     @State private var breathe = false
     @State private var showDebug = false
     private let frameTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -527,6 +531,8 @@ struct LiveVoiceView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
+            if screen.isSharing { screen.requestStop() }
+            screen.stopListening()
             live.disconnect()
             SoundFX.shared.play(.voiceOff)
             camera.stop()
@@ -536,9 +542,42 @@ struct LiveVoiceView: View {
                 .ignoresSafeArea()
         }
         .onReceive(frameTimer) { _ in
-            guard camera.isOn, live.state == .ready,
+            guard camera.isOn, !screen.isSharing, live.state == .ready,
                   let jpeg = camera.snapshot(maxDimension: 768) else { return }
             live.sendFrame(jpeg)
+        }
+        .background(BroadcastPicker(trigger: pickerTrigger).frame(width: 44, height: 44).allowsHitTesting(false))
+        .overlay(alignment: .top) {
+            if screen.isSharing {
+                HStack(spacing: 8) {
+                    Circle().fill(Color.red).frame(width: 8, height: 8)
+                    Text(tr("กำลังแชร์หน้าจอ · AI เห็นจอของคุณ"))
+                        .font(.footnote.weight(.semibold))
+                    Button {
+                        screen.requestStop()
+                    } label: {
+                        Text(tr("หยุด"))
+                            .font(.footnote.weight(.bold))
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Capsule().fill(Color.red))
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Capsule().fill(Color.black.opacity(0.75)))
+                .padding(.top, 54)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.spring, value: screen.isSharing)
+        .alert(tr("แชร์หน้าจอให้ AI ดู"), isPresented: $showShareWarning) {
+            Button(tr("เริ่มแชร์")) {
+                screenShareWarned = true
+                pickerTrigger += 1
+            }
+            Button(tr("ยกเลิก"), role: .cancel) {}
+        } message: {
+            Text(tr("AI จะเห็นทุกอย่างบนจอ รวมถึงแจ้งเตือนที่เด้งขึ้นมา ระหว่างแชร์อย่าเปิดรหัสผ่านหรือแอปธนาคาร\n\nกด \"เริ่มถ่ายทอด\" ในหน้าต่างถัดไป แล้วสลับไปแอปไหนก็ได้ AI ดูได้อย่างเดียว กดแทนไม่ได้"))
         }
     }
 
@@ -691,6 +730,19 @@ struct LiveVoiceView: View {
                     camera.flip()
                 }
                 .transition(.scale.combined(with: .opacity))
+            } else {
+                roundButton(icon: screen.isSharing ? "rectangle.on.rectangle.slash" : "rectangle.on.rectangle",
+                            filled: screen.isSharing,
+                            label: screen.isSharing ? tr("หยุดแชร์หน้าจอ") : tr("แชร์หน้าจอ")) {
+                    if screen.isSharing {
+                        screen.requestStop()
+                    } else if screenShareWarned {
+                        pickerTrigger += 1
+                    } else {
+                        showShareWarning = true
+                    }
+                }
+                .transition(.scale.combined(with: .opacity))
             }
 
             Button {
@@ -738,6 +790,14 @@ struct LiveVoiceView: View {
     // MARK: Flow
 
     private func connect() {
+        let session = live
+        screen.onFrame = { jpeg in
+            if session.state == .ready { session.sendFrame(jpeg) }
+        }
+        screen.onSharingChanged = { on in
+            if on { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        }
+        screen.startListening()
         live.onTurn = { user, model in
             store.appendVoiceTurn(user: user, assistant: model, modelName: "Gemini Live")
         }
@@ -751,6 +811,7 @@ struct LiveVoiceView: View {
                 extras += "\n\n" + place
             }
             if tools { extras += "\n\n" + Self.toolInstructions }
+            extras += "\n\nThe user can share their iPhone screen with you during this call. When you receive images of a phone screen, that is what they are looking at right now: read it, explain it, and guide them step by step (say where to tap). You can only see the screen, not tap or type on it."
             let system = settings.liveSystemPrompt(extras: extras)
             live.connect(apiKey: settings.geminiKey, system: system, voice: settings.liveVoiceName, tools: tools)
         }
@@ -782,6 +843,8 @@ struct LiveVoiceView: View {
     }
 
     private func close() {
+        if screen.isSharing { screen.requestStop() }
+        screen.stopListening()
         live.disconnect()
         camera.stop()
         dismiss()
