@@ -239,24 +239,34 @@ struct MarkdownView: View {
 struct TableBlockView: View {
     let rows: [[String]]
 
+    /// Each column gets a fixed width (from its longest cell), so wrapped text grows the row instead of overlapping.
+    private var columnWidths: [CGFloat] {
+        let count = rows.map(\.count).max() ?? 0
+        return (0..<count).map { c in
+            let longest = rows.map { c < $0.count ? $0[c].count : 0 }.max() ?? 0
+            return min(max(CGFloat(longest) * 7.5 + 24, 72), 240)
+        }
+    }
+
     var body: some View {
+        let widths = columnWidths
         ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(MarkdownParser.inline(cell))
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(0..<widths.count, id: \.self) { c in
+                            Text(MarkdownParser.inline(c < row.count ? row[c] : ""))
                                 .font(rowIndex == 0 ? .subheadline.weight(.semibold) : .subheadline)
                                 .foregroundStyle(Theme.textPrimary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .frame(minWidth: 60, maxWidth: 260, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .background(rowIndex == 0 ? Theme.codeHeader : Color.clear)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .frame(width: widths[c], alignment: .topLeading)
                         }
                     }
+                    .background(rowIndex == 0 ? Theme.codeHeader : Color.clear)
                     if rowIndex < rows.count - 1 {
-                        Rectangle().fill(Theme.divider).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+                        Rectangle().fill(Theme.divider).frame(width: widths.reduce(0, +), height: 1)
                     }
                 }
             }

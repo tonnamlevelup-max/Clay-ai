@@ -8,6 +8,8 @@ struct SidebarView: View {
     var close: () -> Void
     var openSettings: () -> Void
     var showChats: () -> Void = {}
+    var openCodeSession: (UUID) -> Void = { _ in }
+    @ObservedObject private var codeStore = CodeStore.shared
 
     @State private var search = ""
     @State private var renameID: UUID?
@@ -68,6 +70,35 @@ struct SidebarView: View {
                                     .padding(.vertical, 12)
                             }
                             .buttonStyle(.plain)
+                        }
+                    }
+                    let codeSessions = codeStore.visible.filter { search.isEmpty || $0.title.lowercased().contains(search.lowercased()) }
+                    if !codeSessions.isEmpty {
+                        sectionHeader("Code")
+                        ForEach(codeSessions.prefix(6)) { s in
+                            Button {
+                                openCodeSession(s.id)
+                                close()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(s.title)
+                                        .font(.body)
+                                        .foregroundStyle(Theme.textPrimary.opacity(0.85))
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    if codeStore.isRunning(s.id) {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(Theme.textTertiary)
+                                    }
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 12)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressable)
                         }
                     }
                     if filtered.isEmpty {

@@ -225,13 +225,13 @@ struct ProjectsTabView: View {
     }
 }
 
-// MARK: - Code tab (coming soon)
+// MARK: - Code tab (Clay Code sessions)
 
 struct CodeTabView: View {
     var openSidebar: () -> Void
 
     var body: some View {
-        CodePlaygroundView(openSidebar: openSidebar)
+        CodeHomeView(openSidebar: openSidebar)
     }
 }
 

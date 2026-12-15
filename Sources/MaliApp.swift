@@ -68,9 +68,16 @@ struct AppContainer: View {
             // Live Activities: keep working a little longer in the background and show progress.
             if scenePhase == .background {
                 LiveActivityManager.shared.appWentToBackground(streaming: store.isStreaming,
-                                                               browsing: BrowserAgent.shared.isRunning)
+                                                               browsing: BrowserAgent.shared.isRunning || CodeStore.shared.anyRunning)
+                let chat = store
+                BackgroundKeeper.shared.isWorking = {
+                    chat.isStreaming || BrowserAgent.shared.isRunning || CodeStore.shared.anyRunning
+                }
+                BackgroundKeeper.shared.appWentToBackground()
+                CodeStore.shared.saveNow()
             } else if scenePhase == .active {
                 LiveActivityManager.shared.appBecameActive()
+                BackgroundKeeper.shared.appBecameActive()
             }
         }
         .onChange(of: settings.appLockEnabled) {
@@ -88,6 +95,7 @@ struct RootView: View {
     @State private var dragOffset: CGFloat = 0
     @State private var tab: MainTab = .chats
     @ObservedObject private var actions = AppActions.shared
+    @ObservedObject private var codeStore = CodeStore.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// iPad: the chat list stays on the left; the menu button hides or shows it.
     @State private var padSidebar = true
@@ -96,7 +104,13 @@ struct RootView: View {
 
     /// The tab bar hides inside a conversation, like in the Claude app.
     private var showTabBar: Bool {
-        tab != .chats || store.current == nil || (store.current?.messages.isEmpty ?? true)
+        if tab == .code { return codeStore.openID == nil }
+        return tab != .chats || store.current == nil || (store.current?.messages.isEmpty ?? true)
+    }
+
+    private func openCodeSession(_ id: UUID) {
+        codeStore.openID = id
+        withAnimation(Theme.spring) { tab = .code }
     }
 
     @ViewBuilder
@@ -144,7 +158,8 @@ struct RootView: View {
                 SidebarView(
                     close: {},
                     openSettings: { showSettings = true },
-                    showChats: { tab = .chats }
+                    showChats: { tab = .chats },
+                    openCodeSession: { openCodeSession($0) }
                 )
                 .frame(width: 320)
                 .transition(.move(edge: .leading))
@@ -219,7 +234,8 @@ struct RootView: View {
                             setSidebar(false)
                             showSettings = true
                         },
-                        showChats: { tab = .chats }
+                        showChats: { tab = .chats },
+                        openCodeSession: { id in openCodeSession(id); setSidebar(false) }
                     )
                     .frame(width: width)
                     .shadow(color: .black.opacity(0.08), radius: 20, x: 4)

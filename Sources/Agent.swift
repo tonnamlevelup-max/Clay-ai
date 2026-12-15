@@ -1239,6 +1239,7 @@ struct AgentSettingsView: View {
     @State private var statuses: [String: String] = [:]
     @State private var cleared = false
     @AppStorage("liveActivitiesEnabled") private var liveActivities = true
+    @AppStorage("keepAliveEnabled") private var keepAlive = true
 
     var body: some View {
         SettingsPage(title: "Agent") {
@@ -1255,6 +1256,9 @@ struct AgentSettingsView: View {
                     }
                     Toggle(isOn: $liveActivities) {
                         SettingLabel(title: "Live Activities", detail: tr("แสดงการจับเวลา งานในเบราว์เซอร์ และคำตอบที่ยังพิมพ์ไม่เสร็จ บนหน้าล็อกและ Dynamic Island"), icon: "platter.filled.top.iphone")
+                    }
+                    Toggle(isOn: $keepAlive) {
+                        SettingLabel(title: tr("ทำงานต่อเบื้องหลัง"), detail: tr("ออกจากแอปหรือล็อกจอได้ Clay ยังตอบ ใช้เบราว์เซอร์ และทำงาน Code ต่อจนเสร็จ (เปิดเสียงเงียบเฉพาะตอนที่มีงานค้าง ใช้แบตเพิ่มเล็กน้อย เพลงที่ฟังอยู่ไม่หยุด)"), icon: "moon.zzz")
                     }
                     Toggle(isOn: $settings.locationEnabled) {
                         SettingLabel(title: tr("ใช้ตำแหน่งของคุณ"), detail: tr("ตอบคำถาม \"แถวนี้\" อากาศ และเส้นทางได้ตรงที่ที่คุณอยู่ ขอตำแหน่งเฉพาะตอนที่คำถามต้องใช้"), icon: "location")
