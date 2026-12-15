@@ -296,45 +296,56 @@ struct LiquidOrb: View {
     var diameter: CGFloat = 200
 
     var body: some View {
-        TimelineView(.animation) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate
+        let lvl: Double = active ? Double(level) : 0
+        let tint: Color = color
+        return TimelineView(.animation) { tl in
             Canvas { ctx, size in
-                let c = CGPoint(x: size.width / 2, y: size.height / 2)
-                let base = Double(min(size.width, size.height)) * 0.31
-                let lvl = Double(active ? level : 0)
-                let colors: [Color] = [FX.violet, FX.rose, color]
-                for layer in 0..<3 {
-                    let L = Double(layer)
-                    let amp = base * (0.035 + 0.16 * lvl) * (1.25 - L * 0.25)
-                    let radius = base * (1.22 - L * 0.11) * (1 + lvl * 0.12)
-                    var path = Path()
-                    for i in 0...120 {
-                        let a = Double(i) / 120 * 2 * .pi
-                        let wobble = sin(a * 3 + t * (1.3 + L * 0.4) + L * 1.7) * 0.55
-                            + sin(a * 5 - t * (2.1 + L * 0.3) + L) * 0.30
-                            + sin(a * 2 + t * 0.7) * 0.15
-                        let r = radius + amp * wobble
-                        let pt = CGPoint(x: c.x + CGFloat(cos(a) * r), y: c.y + CGFloat(sin(a) * r))
-                        if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-                    }
-                    path.closeSubpath()
-                    var layerCtx = ctx
-                    if layer < 2 { layerCtx.addFilter(.blur(radius: CGFloat(14 - layer * 6))) }
-                    layerCtx.opacity = layer == 2 ? 1 : 0.45
-                    layerCtx.fill(path, with: .radialGradient(
-                        Gradient(colors: [colors[layer].opacity(0.95), colors[layer].opacity(layer == 2 ? 0.75 : 0.2)]),
-                        center: CGPoint(x: c.x - CGFloat(base * 0.3), y: c.y - CGFloat(base * 0.35)),
-                        startRadius: 4, endRadius: CGFloat(radius * 1.3)))
-                }
-                // Soft highlight
-                let hl = CGRect(x: c.x - CGFloat(base * 0.55), y: c.y - CGFloat(base * 0.7), width: CGFloat(base * 0.7), height: CGFloat(base * 0.45))
-                var hctx = ctx
-                hctx.addFilter(.blur(radius: 10))
-                hctx.fill(Path(ellipseIn: hl), with: .color(.white.opacity(0.28)))
+                LiquidOrb.draw(ctx, size, tl.date.timeIntervalSinceReferenceDate, lvl, tint)
             }
         }
         .frame(width: diameter * 1.4, height: diameter * 1.4)
         .opacity(active ? 1 : 0.55)
+    }
+
+    private static func blob(center: CGPoint, radius: Double, amp: Double, t: Double, layer: Double) -> Path {
+        var path = Path()
+        for i in 0...120 {
+            let a: Double = Double(i) / 120.0 * 2.0 * Double.pi
+            let w1: Double = sin(a * 3.0 + t * (1.3 + layer * 0.4) + layer * 1.7) * 0.55
+            let w2: Double = sin(a * 5.0 - t * (2.1 + layer * 0.3) + layer) * 0.30
+            let w3: Double = sin(a * 2.0 + t * 0.7) * 0.15
+            let r: Double = radius + amp * (w1 + w2 + w3)
+            let x: CGFloat = center.x + CGFloat(cos(a) * r)
+            let y: CGFloat = center.y + CGFloat(sin(a) * r)
+            if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    private static func draw(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ lvl: Double, _ tint: Color) {
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let base: Double = Double(min(size.width, size.height)) * 0.31
+        let colors: [Color] = [FX.violet, FX.rose, tint]
+        for layer in 0..<3 {
+            let L: Double = Double(layer)
+            let amp: Double = base * (0.035 + 0.16 * lvl) * (1.25 - L * 0.25)
+            let radius: Double = base * (1.22 - L * 0.11) * (1.0 + lvl * 0.12)
+            let path = blob(center: center, radius: radius, amp: amp, t: t, layer: L)
+            var layerCtx = ctx
+            if layer < 2 { layerCtx.addFilter(.blur(radius: CGFloat(14 - layer * 6))) }
+            layerCtx.opacity = layer == 2 ? 1.0 : 0.45
+            let inner: Color = colors[layer].opacity(0.95)
+            let outer: Color = colors[layer].opacity(layer == 2 ? 0.75 : 0.2)
+            let gradCenter = CGPoint(x: center.x - CGFloat(base * 0.3), y: center.y - CGFloat(base * 0.35))
+            layerCtx.fill(path, with: .radialGradient(Gradient(colors: [inner, outer]), center: gradCenter,
+                                                      startRadius: 4, endRadius: CGFloat(radius * 1.3)))
+        }
+        let hl = CGRect(x: center.x - CGFloat(base * 0.55), y: center.y - CGFloat(base * 0.7),
+                        width: CGFloat(base * 0.7), height: CGFloat(base * 0.45))
+        var hctx = ctx
+        hctx.addFilter(.blur(radius: 10))
+        hctx.fill(Path(ellipseIn: hl), with: .color(.white.opacity(0.28)))
     }
 }
 
@@ -350,23 +361,26 @@ struct ConfettiBurst: View {
     @State private var bits: [Bit] = []
     @State private var start = Date()
 
+    private static func draw(_ ctx: GraphicsContext, _ size: CGSize, _ bits: [Bit], _ t: Double) {
+        let fade: Double = max(0, 1.0 - max(0, t - 1.6) / 0.8)
+        for b in bits {
+            let x: Double = (b.x + b.vx * t) * Double(size.width)
+            let y: Double = (b.y + b.vy * t + 0.55 * t * t) * Double(size.height)
+            var c = ctx
+            c.translateBy(x: CGFloat(x), y: CGFloat(y))
+            c.rotate(by: .radians(b.spin * t))
+            let w: Double = b.wide ? b.size * 1.8 : b.size
+            let rect = CGRect(x: -w / 2, y: -b.size / 2, width: w, height: b.size * 0.6)
+            c.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(b.color.opacity(fade)))
+        }
+    }
+
     var body: some View {
         ZStack {
             if !bits.isEmpty {
                 TimelineView(.animation) { tl in
-                    let t = tl.date.timeIntervalSince(start)
                     Canvas { ctx, size in
-                        for b in bits {
-                            let x = (b.x + b.vx * t) * Double(size.width)
-                            let y = (b.y + b.vy * t + 0.55 * t * t) * Double(size.height)
-                            let fade = max(0, 1 - max(0, t - 1.6) / 0.8)
-                            var c = ctx
-                            c.translateBy(x: CGFloat(x), y: CGFloat(y))
-                            c.rotate(by: .radians(b.spin * t))
-                            let w = b.wide ? b.size * 1.8 : b.size
-                            c.fill(Path(roundedRect: CGRect(x: -w / 2, y: -b.size / 2, width: w, height: b.size * 0.6), cornerRadius: 1.5),
-                                   with: .color(b.color.opacity(fade)))
-                        }
+                        ConfettiBurst.draw(ctx, size, bits, tl.date.timeIntervalSince(start))
                     }
                 }
             }
@@ -393,26 +407,31 @@ struct ConfettiBurst: View {
 struct AuroraBackground: View {
     @Environment(\.colorScheme) private var scheme
 
+    private static func draw(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double, _ dark: Bool) {
+        let w: Double = Double(size.width), h: Double = Double(size.height)
+        let bg: Color = dark ? Color(red: 0.07, green: 0.06, blue: 0.10) : Color(red: 0.99, green: 0.97, blue: 0.95)
+        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(bg))
+        var blur = ctx
+        blur.addFilter(.blur(radius: 70))
+        let blobs: [(Color, Double, Double, Double)] = [
+            (FX.clay, 0.25, 0.20, 0.0), (FX.violet, 0.80, 0.30, 1.7),
+            (FX.sky, 0.30, 0.75, 3.1), (FX.rose, 0.75, 0.85, 4.4)
+        ]
+        let alpha: Double = dark ? 0.30 : 0.22
+        for (color, bx, by, phase) in blobs {
+            let x: Double = (bx + 0.18 * sin(t * 1.3 + phase)) * w
+            let y: Double = (by + 0.12 * cos(t * 1.1 + phase * 1.3)) * h
+            let r: Double = max(w, h) * (0.32 + 0.05 * sin(t * 2 + phase))
+            let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+            blur.fill(Path(ellipseIn: rect), with: .color(color.opacity(alpha)))
+        }
+    }
+
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate * 0.12
             Canvas { ctx, size in
-                let w = Double(size.width), h = Double(size.height)
-                ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                         with: .color(scheme == .dark ? Color(red: 0.07, green: 0.06, blue: 0.10) : Color(red: 0.99, green: 0.97, blue: 0.95)))
-                var blur = ctx
-                blur.addFilter(.blur(radius: 70))
-                let blobs: [(Color, Double, Double, Double)] = [
-                    (FX.clay, 0.25, 0.20, 0.0), (FX.violet, 0.80, 0.30, 1.7),
-                    (FX.sky, 0.30, 0.75, 3.1), (FX.rose, 0.75, 0.85, 4.4)
-                ]
-                for (color, bx, by, phase) in blobs {
-                    let x = (bx + 0.18 * sin(t * 1.3 + phase)) * w
-                    let y = (by + 0.12 * cos(t * 1.1 + phase * 1.3)) * h
-                    let r = max(w, h) * (0.32 + 0.05 * sin(t * 2 + phase))
-                    blur.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
-                              with: .color(color.opacity(scheme == .dark ? 0.30 : 0.22)))
-                }
+                AuroraBackground.draw(ctx, size, t, scheme == .dark)
             }
         }
         .ignoresSafeArea()
@@ -444,61 +463,67 @@ struct TimeOfDayScene: View {
         .frame(width: size * 1.6, height: size)
     }
 
+    private func circle(_ c: CGPoint, _ r: CGFloat) -> CGRect {
+        CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+    }
+
     private func draw(_ ctx: GraphicsContext, _ sz: CGSize, _ t: Double) {
-        let w = Double(sz.width), h = Double(sz.height)
-        let c = CGPoint(x: w / 2, y: h / 2)
+        let w: CGFloat = sz.width, h: CGFloat = sz.height
+        let tt: CGFloat = CGFloat(t)
         switch part {
         case .morning, .day:
-            let sunR = h * 0.24
-            let center = part == .morning ? CGPoint(x: w * 0.42, y: h * 0.52) : c
-            // rays
+            let sunR: CGFloat = h * 0.24
+            let center: CGPoint = part == .morning ? CGPoint(x: w * 0.42, y: h * 0.52) : CGPoint(x: w / 2, y: h / 2)
             for i in 0..<12 {
-                let a = Double(i) / 12 * 2 * .pi + t * 0.25
-                let inner = sunR * 1.35, outer = sunR * (1.75 + 0.12 * sin(t * 2 + Double(i)))
+                let a: CGFloat = CGFloat(i) / 12 * 2 * .pi + tt * 0.25
+                let inner: CGFloat = sunR * 1.35
+                let outer: CGFloat = sunR * (1.75 + 0.12 * sin(tt * 2 + CGFloat(i)))
                 var p = Path()
-                p.move(to: CGPoint(x: center.x + CGFloat(cos(a) * inner), y: center.y + CGFloat(sin(a) * inner)))
-                p.addLine(to: CGPoint(x: center.x + CGFloat(cos(a) * outer), y: center.y + CGFloat(sin(a) * outer)))
+                p.move(to: CGPoint(x: center.x + cos(a) * inner, y: center.y + sin(a) * inner))
+                p.addLine(to: CGPoint(x: center.x + cos(a) * outer, y: center.y + sin(a) * outer))
                 ctx.stroke(p, with: .color(FX.gold.opacity(0.8)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
             var glow = ctx
             glow.addFilter(.blur(radius: 8))
-            glow.fill(Path(ellipseIn: CGRect(x: center.x - sunR * 1.3, y: center.y - sunR * 1.3, width: sunR * 2.6, height: sunR * 2.6)),
-                      with: .color(FX.gold.opacity(0.35)))
-            ctx.fill(Path(ellipseIn: CGRect(x: center.x - sunR, y: center.y - sunR, width: sunR * 2, height: sunR * 2)),
-                     with: .linearGradient(Gradient(colors: [FX.gold, FX.clay]), startPoint: CGPoint(x: center.x, y: center.y - sunR),
-                                           endPoint: CGPoint(x: center.x, y: center.y + sunR)))
+            glow.fill(Path(ellipseIn: circle(center, sunR * 1.3)), with: .color(FX.gold.opacity(0.35)))
+            let top = CGPoint(x: center.x, y: center.y - sunR), bottom = CGPoint(x: center.x, y: center.y + sunR)
+            ctx.fill(Path(ellipseIn: circle(center, sunR)),
+                     with: .linearGradient(Gradient(colors: [FX.gold, FX.clay]), startPoint: top, endPoint: bottom))
             if part == .day {
-                let dx = (t * 6).truncatingRemainder(dividingBy: w + 60) - 30
-                cloud(ctx, x: dx, y: h * 0.70, s: h * 0.16)
+                let dx: CGFloat = (tt * 6).truncatingRemainder(dividingBy: w + 60) - 30
+                cloud(ctx, x: Double(dx), y: Double(h * 0.70), s: Double(h * 0.16))
             }
         case .evening:
-            let r = h * 0.30
-            let horizon = h * 0.68
+            let r: CGFloat = h * 0.30
+            let horizon: CGFloat = h * 0.68
+            let sunCenter = CGPoint(x: w / 2, y: horizon - r * (0.7 + 0.05 * sin(tt)) + r)
             var clip = ctx
             clip.clip(to: Path(CGRect(x: 0, y: 0, width: w, height: horizon)))
-            clip.fill(Path(ellipseIn: CGRect(x: c.x - r, y: horizon - r * (0.7 + 0.05 * sin(t)), width: r * 2, height: r * 2)),
-                      with: .linearGradient(Gradient(colors: [FX.gold, FX.rose]), startPoint: CGPoint(x: c.x, y: horizon - r),
-                                            endPoint: CGPoint(x: c.x, y: horizon)))
+            clip.fill(Path(ellipseIn: circle(sunCenter, r)),
+                      with: .linearGradient(Gradient(colors: [FX.gold, FX.rose]),
+                                            startPoint: CGPoint(x: w / 2, y: horizon - r), endPoint: CGPoint(x: w / 2, y: horizon)))
             for i in 0..<3 {
-                let y = horizon + Double(i) * 5 + 2
+                let fi = CGFloat(i)
+                let y: CGFloat = horizon + fi * 5 + 2
                 var p = Path()
-                p.move(to: CGPoint(x: w * 0.2 + Double(i) * 8, y: y)); p.addLine(to: CGPoint(x: w * 0.8 - Double(i) * 8, y: y))
+                p.move(to: CGPoint(x: w * 0.2 + fi * 8, y: y))
+                p.addLine(to: CGPoint(x: w * 0.8 - fi * 8, y: y))
                 ctx.stroke(p, with: .color(FX.clay.opacity(0.55 - Double(i) * 0.15)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
             }
         case .night:
-            let r = h * 0.26
+            let r: CGFloat = h * 0.26
             let m = CGPoint(x: w * 0.42, y: h * 0.5)
-            var moon = Path(ellipseIn: CGRect(x: m.x - r, y: m.y - r, width: r * 2, height: r * 2))
-            moon = moon.subtracting(Path(ellipseIn: CGRect(x: m.x - r * 0.45, y: m.y - r * 1.25, width: r * 2, height: r * 2)))
+            let bite = CGPoint(x: m.x + r * 0.55, y: m.y - r * 0.25)
+            let moon = Path(ellipseIn: circle(m, r)).subtracting(Path(ellipseIn: circle(bite, r)))
             var glow = ctx
             glow.addFilter(.blur(radius: 7))
             glow.fill(moon, with: .color(FX.gold.opacity(0.45)))
             ctx.fill(moon, with: .color(Color(red: 1, green: 0.93, blue: 0.75)))
-            let stars: [(Double, Double, Double)] = [(0.72, 0.25, 0), (0.86, 0.55, 1.3), (0.64, 0.78, 2.1), (0.18, 0.22, 2.9), (0.92, 0.18, 3.7)]
+            let stars: [(CGFloat, CGFloat, Double)] = [(0.72, 0.25, 0), (0.86, 0.55, 1.3), (0.64, 0.78, 2.1), (0.18, 0.22, 2.9), (0.92, 0.18, 3.7)]
             for (sx, sy, ph) in stars {
-                let tw = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 2.2 + ph))
-                let s = 2.2 + 1.4 * tw
-                ctx.fill(Path(ellipseIn: CGRect(x: sx * w - s / 2, y: sy * h - s / 2, width: s, height: s)), with: .color(.white.opacity(tw)))
+                let tw: Double = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * 2.2 + ph))
+                let s: CGFloat = 2.2 + 1.4 * CGFloat(tw)
+                ctx.fill(Path(ellipseIn: circle(CGPoint(x: sx * w, y: sy * h), s / 2)), with: .color(.white.opacity(tw)))
             }
         }
     }
