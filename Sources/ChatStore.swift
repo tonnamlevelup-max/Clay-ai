@@ -305,8 +305,11 @@ final class ChatStore: ObservableObject {
     func skillMatches(_ query: String) -> [Skill] {
         let q = query.lowercased()
         let enabled = skills.filter { $0.isEnabled }
-        guard !q.isEmpty else { return Array(enabled.prefix(6)) }
-        return Array(enabled.filter { $0.command.hasPrefix(q) || $0.name.lowercased().contains(q) }.prefix(6))
+        guard !q.isEmpty else { return enabled.sorted { $0.command < $1.command } }
+        let starts = enabled.filter { $0.command.hasPrefix(q) }.sorted { $0.command < $1.command }
+        let rest = enabled.filter { !$0.command.hasPrefix(q) && ($0.command.contains(q) || $0.name.lowercased().contains(q)
+                                                                  || $0.summary.lowercased().contains(q)) }
+        return starts + rest
     }
 
     func addSkill(_ skill: Skill) {

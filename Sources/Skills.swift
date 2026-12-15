@@ -283,41 +283,68 @@ struct SkillSuggestionList: View {
     let skills: [Skill]
     var onPick: (Skill) -> Void
 
+    /// Same soft blue Claude uses for slash commands.
+    private let commandBlue = Color(red: 0.45, green: 0.64, blue: 0.96)
+    @State private var contentHeight: CGFloat = 0
+
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(skills.enumerated()), id: \.element.id) { index, skill in
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onPick(skill)
-                } label: {
-                    HStack(spacing: 12) {
-                        Text(skill.emoji).font(.system(size: 20))
-                        VStack(alignment: .leading, spacing: 2) {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(skills) { skill in
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onPick(skill)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
                             Text("/\(skill.command)")
-                                .font(.subheadline.weight(.semibold).monospaced())
-                                .foregroundStyle(Theme.textPrimary)
-                            Text(skill.summary)
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
+                                .font(.system(size: 21, weight: .regular, design: .monospaced))
+                                .foregroundStyle(commandBlue)
                                 .lineLimit(1)
+                            if !skill.summary.isEmpty {
+                                Text(skill.summary)
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                            }
                         }
-                        Spacer()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                if index < skills.count - 1 {
-                    Rectangle().fill(Theme.divider).frame(height: Theme.hairline).padding(.leading, 50)
+                    .buttonStyle(SlashRowStyle())
                 }
             }
+            .padding(.vertical, 14)
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { contentHeight = g.size.height }
+                    .onChange(of: g.size.height) { _, h in contentHeight = h }
+            })
         }
-        .background(Theme.composer, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.composerBorder, lineWidth: Theme.hairline))
-        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
-        .padding(.horizontal, 16)
+        .scrollBounceBehavior(.basedOnSize)
+        // Hug the list when it is short; scroll when it is long (like Claude).
+        .frame(height: contentHeight == 0 ? 220 : min(contentHeight, 420))
+        .background(
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .fill(Theme.composer)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                .stroke(Theme.composerBorder, lineWidth: 0.6)
+        )
+        .shadow(color: .black.opacity(0.25), radius: 20, y: 6)
+        .padding(.horizontal, 12)
         .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+private struct SlashRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Theme.textPrimary.opacity(configuration.isPressed ? 0.06 : 0))
     }
 }
 

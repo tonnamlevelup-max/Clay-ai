@@ -24,6 +24,11 @@ struct ComposerView: View {
     @State private var showCamera = false
     @State private var showFileImporter = false
     @State private var showModelPicker = false
+    @State private var showAttachMenu = false
+    @State private var showConnectors = false
+    @State private var attachPage: AttachPage = .main
+
+    enum AttachPage { case main, more }
     @State private var alertMessage: String?
     @FocusState private var focused: Bool
 
@@ -132,6 +137,22 @@ struct ComposerView: View {
                 .stroke(Theme.composerBorder, lineWidth: Theme.hairline)
         )
         .shadow(color: .black.opacity(0.05), radius: 14, y: 4)
+        .background {
+            if showAttachMenu {
+                // Tap anywhere else to close.
+                Color.black.opacity(0.001)
+                    .frame(width: 3000, height: 3000)
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeAttachMenu() }
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if showAttachMenu {
+                attachCard
+                    .alignmentGuide(.top) { d in d[.bottom] + 10 }
+                    .padding(.leading, -4)
+            }
+        }
         .animation(Theme.spring, value: expanded)
         .animation(Theme.spring, value: speech.isRecording)
         .padding(.horizontal, 16)
@@ -208,6 +229,18 @@ struct ComposerView: View {
             .environmentObject(store)
             .preferredColorScheme(settings.appearance.colorScheme)
         }
+        .sheet(isPresented: $showConnectors) {
+            NavigationStack {
+                ConnectorsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(tr("เสร็จ")) { showConnectors = false }
+                        }
+                    }
+            }
+            .environmentObject(settings)
+            .preferredColorScheme(settings.appearance.colorScheme)
+        }
         .sheet(isPresented: $showModelPicker) {
             ModelPickerView()
                 .environmentObject(settings)
@@ -220,53 +253,127 @@ struct ComposerView: View {
     }
 
     private var attachMenu: some View {
-        Menu {
-            Section {
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button {
-                        showCamera = true
-                    } label: {
-                        Label(tr("กล้อง"), systemImage: "camera")
-                    }
-                }
-                Button {
-                    showPhotoPicker = true
-                } label: {
-                    Label(tr("รูปภาพ"), systemImage: "photo")
-                }
-                Button {
-                    showFileImporter = true
-                } label: {
-                    Label(tr("ไฟล์"), systemImage: "doc")
-                }
-            }
-            Section {
-                Button {
-                    showSkillPicker = true
-                } label: {
-                    Label("Skills", systemImage: "puzzlepiece.extension")
-                }
-            }
-            Section {
-                Toggle(isOn: $settings.webSearch) {
-                    Label(tr("ค้นหาเว็บ"), systemImage: "globe")
-                }
-                Picker(selection: $settings.style) {
-                    ForEach(ResponseStyle.allCases) { style in
-                        Label(style.label, systemImage: style.icon).tag(style)
-                    }
-                } label: {
-                    Label(tr("สไตล์การตอบ"), systemImage: "text.quote")
-                }
-                .pickerStyle(.menu)
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            focused = false
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                attachPage = .main
+                showAttachMenu.toggle()
             }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 18, weight: .regular))
                 .foregroundStyle(Theme.textPrimary)
+                .rotationEffect(.degrees(showAttachMenu ? 45 : 0))
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(Theme.userBubble))
         }
+        .buttonStyle(.pressable)
+    }
+
+    private func closeAttachMenu(then action: (() -> Void)? = nil) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { showAttachMenu = false }
+        if let action {
+            // Let the card animate away before a sheet or picker appears.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: action)
+        }
+    }
+
+    /// The floating card above the composer (Claude-style): big icons, plain labels.
+    private var attachCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch attachPage {
+            case .main:
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    menuRow("camera", tr("กล้อง")) { closeAttachMenu { showCamera = true } }
+                }
+                menuRow("photo", tr("รูปภาพ")) { closeAttachMenu { showPhotoPicker = true } }
+                menuRow("doc", tr("ไฟล์")) { closeAttachMenu { showFileImporter = true } }
+                menuDivider
+                menuRow("square.grid.2x2", "Connectors") { closeAttachMenu { showConnectors = true } }
+                menuRow("doc.text", "Skills") { closeAttachMenu { showSkillPicker = true } }
+                menuRow("ellipsis", tr("เพิ่มเติม")) {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { attachPage = .more }
+                }
+            case .more:
+                menuRow("chevron.left", tr("กลับ"), secondary: true) {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { attachPage = .main }
+                }
+                menuDivider
+                menuRow("globe", tr("ค้นหาเว็บ"), checked: settings.webSearch) {
+                    settings.webSearch.toggle()
+                }
+                if ImageGenerator.isEnabled {
+                    menuRow("photo.on.rectangle.angled", tr("สร้างรูปภาพ")) {
+                        closeAttachMenu {
+                            if !text.lowercased().hasPrefix(tr("วาดรูป")) { text = tr("วาดรูป") + " " + text }
+                            focused = true
+                        }
+                    }
+                }
+                menuDivider
+                Text(tr("สไตล์การตอบ"))
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
+                ForEach(ResponseStyle.allCases) { style in
+                    menuRow(style.icon, style.label, checked: settings.style == style, compact: true) {
+                        settings.style = style
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(width: 280, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 34, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Theme.composer.opacity(0.72)))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 34, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 0.6)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+    }
+
+    private var menuDivider: some View {
+        Rectangle()
+            .fill(Theme.textPrimary.opacity(0.1))
+            .frame(height: 0.5)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 6)
+    }
+
+    private func menuRow(_ icon: String, _ title: String, checked: Bool? = nil, secondary: Bool = false, compact: Bool = false,
+                         action: @escaping () -> Void) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            action()
+        } label: {
+            HStack(spacing: 18) {
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 18 : 22, weight: .light))
+                    .frame(width: 30)
+                Text(title)
+                    .font(.system(size: compact ? 17 : 20))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if checked == true {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(chatTheme.accent)
+                }
+            }
+            .foregroundStyle(secondary ? Theme.textSecondary : Theme.textPrimary)
+            .padding(.horizontal, 24)
+            .padding(.vertical, compact ? 9 : 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(MenuRowStyle())
     }
 
     private var modelPill: some View {
@@ -581,5 +688,13 @@ struct ClipboardChip: View {
     private func dismiss() {
         seenCount = UIPasteboard.general.changeCount
         visible = false
+    }
+}
+
+/// Row highlight while pressed, like a system menu.
+private struct MenuRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Theme.textPrimary.opacity(configuration.isPressed ? 0.08 : 0))
     }
 }

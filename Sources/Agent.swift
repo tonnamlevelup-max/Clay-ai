@@ -1176,7 +1176,23 @@ struct AgentActionCard: View {
         }
     }
 
+    private var isBusy: Bool {
+        isStreaming || !action.isComplete || working || (result == nil && store.isRunningActions(messageID))
+    }
+
+    @ViewBuilder
     private var standardCard: some View {
+        if (kind == .image || kind == .imageEdit) && isBusy && (result?.images ?? []).isEmpty {
+            ImageSketchView(key: "\(messageID)#\(action.index)",
+                            size: kind == .image ? ImageGenerator.Size.from(action.attr("size")) : ImageGenerator.Size(width: 1024, height: 1024),
+                            editing: kind == .imageEdit)
+                .transition(.opacity)
+        } else {
+            plainCard
+        }
+    }
+
+    private var plainCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             standardRow
             if let images = result?.images, !images.isEmpty {
@@ -1240,7 +1256,7 @@ struct AgentActionCard: View {
 
     @ViewBuilder
     private var trailing: some View {
-        if isStreaming || !action.isComplete || working || (result == nil && store.isRunningActions(messageID)) {
+        if isBusy {
             ProgressView().controlSize(.small)
         } else if let r = result {
             if r.status == .failed && r.needsSettings {
@@ -1540,6 +1556,97 @@ struct BrowserActionCard: View {
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Theme.background))
+            }
+        }
+    }
+}
+
+
+// MARK: - Image generation placeholder (ChatGPT-style "sketching" dot grid)
+
+struct ImageSketchView: View {
+    let key: String
+    let size: ImageGenerator.Size
+    var editing = false
+
+    /// Keeps the start time when the row scrolls off and back on.
+    @MainActor private static var starts: [String: Date] = [:]
+    @State private var start = Date()
+
+    private let dotBlue = Color(red: 0.36, green: 0.52, blue: 1.0)
+
+    var body: some View {
+        TimelineView(.animation) { timeline in
+            let t = timeline.date.timeIntervalSince(start)
+            // Pollinations gives no real progress: ease toward 95% and let the real image finish it.
+            let progress = min(0.95, 0.95 * (1 - exp(-t / 14)))
+            VStack(alignment: .leading, spacing: 14) {
+                Text(caption(progress))
+                    .font(.system(size: 20))
+                    .foregroundStyle(Theme.textSecondary)
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.4), value: caption(progress))
+
+                ZStack(alignment: .bottomTrailing) {
+                    Canvas { ctx, sz in drawDots(ctx, sz, t) }
+                    Text("\(Int(progress * 100))%")
+                        .font(.system(size: 17, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary.opacity(0.85))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Capsule().fill(Color(white: 0.16)))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.1), lineWidth: 0.6))
+                        .padding(18)
+                }
+                .aspectRatio(CGFloat(size.width) / CGFloat(size.height), contentMode: .fit)
+                .frame(maxWidth: size.width > size.height ? .infinity : 320)
+            }
+        }
+        .padding(.vertical, 4)
+        .onAppear {
+            if let s = Self.starts[key] { start = s } else { Self.starts[key] = start }
+        }
+    }
+
+    private func caption(_ p: Double) -> String {
+        if editing { return p < 0.5 ? tr("กำลังแก้รูป") : tr("กำลังเก็บรายละเอียด") }
+        switch p {
+        case ..<0.3: return tr("กำลังร่างภาพ")
+        case ..<0.6: return tr("กำลังเติมรายละเอียด")
+        case ..<0.85: return tr("กำลังลงสี")
+        default: return tr("ใกล้เสร็จแล้ว")
+        }
+    }
+
+    /// Faint dot grid with two soft glows drifting across it.
+    private func drawDots(_ ctx: GraphicsContext, _ sz: CGSize, _ t: Double) {
+        let gap: CGFloat = 20
+        let cols = Int(sz.width / gap), rows = Int(sz.height / gap)
+        guard cols > 1, rows > 1 else { return }
+        let ox = (sz.width - CGFloat(cols - 1) * gap) / 2
+        let oy = (sz.height - CGFloat(rows - 1) * gap) / 2
+        let blobs: [CGPoint] = [
+            CGPoint(x: 0.5 + 0.32 * sin(t * 0.55), y: 0.5 + 0.34 * cos(t * 0.43)),
+            CGPoint(x: 0.5 + 0.30 * cos(t * 0.37 + 2.0), y: 0.5 + 0.36 * sin(t * 0.61 + 1.0))
+        ]
+        let radius = Double(min(sz.width, sz.height)) * 0.2
+        for r in 0..<rows {
+            for c in 0..<cols {
+                // Rounded corners: skip the corner dots like the reference.
+                if (r == 0 || r == rows - 1) && (c == 0 || c == cols - 1) { continue }
+                let x = ox + CGFloat(c) * gap, y = oy + CGFloat(r) * gap
+                var glow = 0.0
+                for b in blobs {
+                    let dx = Double(x) - Double(b.x * sz.width), dy = Double(y) - Double(b.y * sz.height)
+                    glow += exp(-(dx * dx + dy * dy) / (2 * radius * radius))
+                }
+                glow = min(glow, 1)
+                // Small shimmer so the grid feels alive.
+                let shimmer = 0.5 + 0.5 * sin(t * 2.2 + Double(r * 7 + c * 13))
+                let alpha = 0.16 + glow * (0.55 + 0.25 * shimmer)
+                let d: CGFloat = 2.0 + CGFloat(glow) * 1.2
+                ctx.fill(Path(ellipseIn: CGRect(x: x - d / 2, y: y - d / 2, width: d, height: d)),
+                         with: .color(dotBlue.opacity(alpha)))
             }
         }
     }
