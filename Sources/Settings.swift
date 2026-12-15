@@ -71,6 +71,8 @@ final class AppSettings: ObservableObject {
     @Published var appearance: AppearanceMode { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
     @Published var haptics: Bool { didSet { defaults.set(haptics, forKey: "haptics") } }
     @Published var webSearch: Bool { didSet { defaults.set(webSearch, forKey: "webSearch") } }
+    /// Deep Research mode: many web searches, then a long report with sources. Not saved between launches.
+    @Published var deepResearch = false
     @Published var style: ResponseStyle { didSet { defaults.set(style.rawValue, forKey: "style") } }
     @Published var aboutUser: String { didSet { defaults.set(aboutUser, forKey: "aboutUser") } }
     @Published var memoryEnabled: Bool { didSet { defaults.set(memoryEnabled, forKey: "memoryEnabled") } }
@@ -321,6 +323,8 @@ struct PromptNeeds {
     private static let fileWords = [
         "ไฟล์", "file", "csv", "excel", "xlsx", "pdf", "json", "markdown", ".md", "txt", "docx", "word", "ดาวน์โหลด", "download",
         "export", "ส่งออก", "บันทึกเป็น", "save as", "ตาราง", "table", "spreadsheet",
+        "เอ็กเซล", "เอกเซล", "เวิร์ด", "พาวเวอร์พอยต์", "พาวเวอร์พอย", "powerpoint", "pptx", "สไลด์", "slide", "พรีเซนต์", "presentation",
+        "นำเสนอ", "deck", "งบประมาณ", "budget", "สูตร", "formula",
     ]
     private static let agentWords = [
         // calendar, reminders, alarms

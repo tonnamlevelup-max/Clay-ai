@@ -19,13 +19,14 @@ struct VoiceModeView: View {
     @State private var awaitingReply = false
     @State private var pulse = false
     @State private var lastHeard = ""
+    @AppStorage("voiceBargeIn") private var bargeIn = true
 
     private var statusText: String {
         switch phase {
         case .starting: return tr("กำลังเริ่ม…")
         case .listening: return speech.transcript.isEmpty ? tr("พูดได้เลย ฉันกำลังฟัง") : tr("กำลังฟัง…")
         case .thinking: return tr("กำลังคิด…")
-        case .speaking: return tr("แตะวงกลมเพื่อขัดจังหวะ")
+        case .speaking: return bargeIn ? tr("พูดแทรกได้เลย หรือแตะวงกลม") : tr("แตะวงกลมเพื่อขัดจังหวะ")
         case .paused: return tr("หยุดชั่วคราว")
         }
     }
@@ -161,7 +162,7 @@ struct VoiceModeView: View {
             camera.stop()
         }
         .onChange(of: speech.transcript) {
-            scheduleSilenceCheck()
+            if phase == .speaking { checkBargeIn() } else { scheduleSilenceCheck() }
         }
         .onChange(of: speech.isRecording) {
             // Recognition can end on its own (long silence, errors).
@@ -182,7 +183,13 @@ struct VoiceModeView: View {
         }
         .onChange(of: speaker.speakingID) {
             if speaker.speakingID == nil && phase == .speaking {
-                startListening()
+                if speech.isRecording {
+                    // Finished on its own: restart so leftover echo isn't sent.
+                    speech.stop()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { startListening() }
+                } else {
+                    startListening()
+                }
             }
         }
     }
@@ -306,8 +313,32 @@ struct VoiceModeView: View {
             return
         }
         phase = .speaking
+        speaker.keepMicOpen = bargeIn
+        speech.duplex = bargeIn
         if speaker.speakingID == m.id { speaker.stop() }
         speaker.toggle(id: m.id, text: m.text)
+        if bargeIn {
+            // Listen underneath the reply so the user can just start talking.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                if phase == .speaking && !speech.isRecording { speech.start(localeIdentifier: locale) }
+            }
+        }
+    }
+
+    /// The user spoke over the reply: stop talking and keep listening.
+    private func checkBargeIn() {
+        let heard = Self.normalize(speech.transcript)
+        guard heard.count >= 4 else { return }
+        // Ignore the phone hearing its own voice.
+        if Self.normalize(lastReply).contains(heard) { return }
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        phase = .listening
+        speaker.stop()
+        scheduleSilenceCheck()
+    }
+
+    private static func normalize(_ s: String) -> String {
+        s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
     }
 
     private func tapOrb() {
@@ -339,6 +370,8 @@ struct VoiceModeView: View {
         phase = .paused
         speech.stop()
         speaker.stop()
+        speaker.keepMicOpen = false
+        speech.duplex = false
     }
 
     private func close() {

@@ -185,6 +185,44 @@ struct GitHubAPI {
         return pr?["html_url"] as? String ?? ""
     }
 
+    // MARK: Pull requests
+
+    struct PullInfo { let number: Int; let title: String; let body: String; let head: String; let base: String; let author: String; let state: String; let url: String }
+
+    private static func pullInfo(_ o: [String: Any]) -> PullInfo {
+        PullInfo(number: o["number"] as? Int ?? 0,
+                 title: o["title"] as? String ?? "",
+                 body: o["body"] as? String ?? "",
+                 head: (o["head"] as? [String: Any])?["ref"] as? String ?? "",
+                 base: (o["base"] as? [String: Any])?["ref"] as? String ?? "",
+                 author: (o["user"] as? [String: Any])?["login"] as? String ?? "",
+                 state: o["state"] as? String ?? "",
+                 url: o["html_url"] as? String ?? "")
+    }
+
+    func pulls(_ repo: String) async throws -> [PullInfo] {
+        let list = try await json("GET", "/repos/\(repo)/pulls?state=open&per_page=30") as? [[String: Any]] ?? []
+        return list.map(Self.pullInfo)
+    }
+
+    func pull(_ repo: String, number: Int) async throws -> PullInfo {
+        guard let o = try await json("GET", "/repos/\(repo)/pulls/\(number)") as? [String: Any] else {
+            throw GitHubError.message("Pull request #\(number) not found")
+        }
+        return Self.pullInfo(o)
+    }
+
+    func pullDiff(_ repo: String, number: Int) async throws -> String {
+        let (data, _) = try await request("GET", "/repos/\(repo)/pulls/\(number)", accept: "application/vnd.github.v3.diff")
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// Returns the review's URL.
+    func postReview(_ repo: String, number: Int, body: String, event: String) async throws -> String {
+        let r = try await json("POST", "/repos/\(repo)/pulls/\(number)/reviews", body: ["body": body, "event": event]) as? [String: Any]
+        return r?["html_url"] as? String ?? ""
+    }
+
     // MARK: Actions
 
     struct Workflow { let id: Int; let name: String; let path: String }

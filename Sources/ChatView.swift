@@ -74,6 +74,24 @@ struct ChatView: View {
                          onVoiceMode: { showVoiceMode = true })
         }
         .background(ChatBackground(theme: chatTheme))
+        .overlay(alignment: .top) {
+            if let toast = store.memoryToast {
+                HStack(spacing: 6) {
+                    Image(systemName: "brain")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(toast)
+                        .font(.footnote.weight(.medium))
+                }
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(Theme.composer))
+                .overlay(Capsule().stroke(Theme.composerBorder, lineWidth: 0.5))
+                .padding(.top, 64)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
+            }
+        }
         .overlay { BrowserPanel() }
         .fullScreenCover(isPresented: $showVoiceMode) {
             VoiceLauncher(onSend: { text, frame in
@@ -354,6 +372,24 @@ struct ChatView: View {
             startNewChat()
             input = text
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { send() }
+        case .shared:
+            guard let shared = SharedInbox.take() else { return }
+            startNewChat()
+            input = shared.text
+            pendingImages = shared.images.compactMap { ImageStore.save(imageData: $0) }
+            var problems: [String] = []
+            for blob in shared.files {
+                let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    .appendingPathComponent(blob.name)
+                do {
+                    try FileManager.default.createDirectory(at: tmp.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try blob.data.write(to: tmp)
+                    pendingFiles.append(try FileStore.importFile(at: tmp))
+                } catch {
+                    problems.append(error.localizedDescription)
+                }
+            }
+            if !problems.isEmpty { print("Share import:", problems) }
         }
     }
 

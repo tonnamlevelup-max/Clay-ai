@@ -41,7 +41,7 @@ struct ComposerView: View {
     }
 
     private var expanded: Bool {
-        focused || hasContent || speech.isRecording || skill != nil
+        focused || hasContent || speech.isRecording || skill != nil || settings.deepResearch
     }
 
     var body: some View {
@@ -108,6 +108,25 @@ struct ComposerView: View {
                 HStack(spacing: 8) {
                     attachMenu
                     modelPill
+                    if settings.deepResearch {
+                        Button {
+                            withAnimation(Theme.spring) { settings.deepResearch = false }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "binoculars.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("Research")
+                                    .font(.footnote.weight(.semibold))
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .foregroundStyle(chatTheme.accent)
+                            .padding(.horizontal, 11)
+                            .frame(height: 36)
+                            .background(Capsule().fill(chatTheme.accent.opacity(0.14)))
+                        }
+                        .buttonStyle(.pressable)
+                    }
                     if settings.webSearch {
                         Button {
                             settings.webSearch = false
@@ -308,6 +327,10 @@ struct ComposerView: View {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { attachPage = .main }
                 }
                 menuDivider
+                menuRow("binoculars", "Deep Research", checked: settings.deepResearch) {
+                    settings.deepResearch.toggle()
+                    if settings.deepResearch { closeAttachMenu { focused = true } }
+                }
                 menuRow("globe", tr("ค้นหาเว็บ"), checked: settings.webSearch) {
                     settings.webSearch.toggle()
                 }

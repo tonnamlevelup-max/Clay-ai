@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import WebKit
 
 // MARK: - Model
 
@@ -124,7 +125,13 @@ enum ArtifactParser {
     static let fileInstructions = """
     Files: when the user asks for a file to download or save (a spreadsheet, CSV, text, Markdown, JSON, a code file, an HTML page, etc.), write it as:
     <file name="descriptive-name.ext">raw file content</file>
-    For spreadsheets use CSV with a header row (it opens in Excel, Numbers and Google Sheets). Put the raw content directly inside the tag, with no code fences. Briefly say what the file contains.
+    For a simple data table CSV is fine. Put the raw content directly inside the tag, with no code fences. Briefly say what the file contains.
+
+    Office files: the app turns these into real Microsoft Office files, so use them whenever the user asks for Excel, Word, PowerPoint, a spreadsheet with formulas, a formatted document, or slides/a presentation:
+    - Excel: <file name="name.xlsx"> with JSON only: {"sheets":[{"name":"Budget","rows":[["Item","Cost"],["Rent",12000],["Food",4500],["Total","=SUM(B2:B3)"]]}]}. The first row is the header (styled and frozen). Use JSON numbers for numbers, and strings starting with "=" for Excel formulas (A1 references, rows counted from 1 including the header). Several sheets are allowed.
+    - Word: <file name="name.docx"> with Markdown: # headings, paragraphs, **bold**, *italic*, - bullets, 1. numbered lists, > quotes, ``` code ```, and | tables |.
+    - PowerPoint: <file name="name.pptx"> with Markdown slides separated by a line containing only ---. Slide 1: "# Title" and an optional subtitle line (a cover slide). Other slides: "## Slide title" then 3–6 short "- " bullet points (indent two spaces for a sub-point). Keep text short; no speaker notes, images or code.
+    Write file names in the user's language when natural. Don't also paste the same content as an artifact.
     """
 
     static let systemInstructions = """
@@ -554,7 +561,12 @@ struct ArtifactViewer: View {
     @State private var index: Int
     @State private var showCode = false
     @State private var copied = false
+    @State private var share: SharedFile?
+    @State private var exporting = false
+    @State private var compare: CompareTarget?
     @Environment(\.dismiss) private var dismiss
+
+    struct CompareTarget: Identifiable { let id = UUID(); let old: String; let new: String; let title: String }
 
     init(versions: [Artifact], initialIndex: Int) {
         self.versions = versions
@@ -615,6 +627,28 @@ struct ArtifactViewer: View {
                                     Label(trf("แชร์เป็นไฟล์ .%@", a.fileExtension), systemImage: "square.and.arrow.up")
                                 }
                             }
+                            if a.canPreview {
+                                Button {
+                                    exportPDF(a)
+                                } label: {
+                                    Label(tr("ส่งออกเป็น PDF"), systemImage: "doc.richtext")
+                                }
+                                if a.type != "markdown" {
+                                    Button {
+                                        exportImage(a)
+                                    } label: {
+                                        Label(tr("บันทึกเป็นรูปภาพ"), systemImage: "photo")
+                                    }
+                                }
+                            }
+                            if versions.count > 1 && index > 0 {
+                                Button {
+                                    compare = CompareTarget(old: versions[index - 1].content, new: a.content,
+                                                            title: "v\(index) → v\(index + 1)")
+                                } label: {
+                                    Label(tr("ดูว่าเปลี่ยนอะไรจากเวอร์ชันก่อน"), systemImage: "plus.forwardslash.minus")
+                                }
+                            }
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
@@ -624,6 +658,39 @@ struct ArtifactViewer: View {
             .safeAreaInset(edge: .bottom) {
                 bottomBar
             }
+            .overlay {
+                if exporting {
+                    ProgressView(tr("กำลังส่งออก…"))
+                        .padding(18)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .sheet(item: $share) { f in ShareSheet(items: [f.url]).presentationDetents([.medium, .large]) }
+            .sheet(item: $compare) { c in
+                DiffSheet(path: c.title, old: c.old, new: c.new)
+            }
+        }
+    }
+
+    private func exportPDF(_ a: Artifact) {
+        if a.type == "markdown" {
+            if let url = FileExporter.pdf(for: a.content, title: a.title) { share = SharedFile(url: url) }
+            return
+        }
+        exporting = true
+        Task { @MainActor in
+            let url = await ArtifactSnapshot.pdf(html: ArtifactRenderer.html(for: a), title: a.title)
+            exporting = false
+            if let url { share = SharedFile(url: url) }
+        }
+    }
+
+    private func exportImage(_ a: Artifact) {
+        exporting = true
+        Task { @MainActor in
+            let url = await ArtifactSnapshot.png(html: ArtifactRenderer.html(for: a), title: a.title)
+            exporting = false
+            if let url { share = SharedFile(url: url) }
         }
     }
 
@@ -742,5 +809,65 @@ struct ArtifactListView: View {
             ArtifactViewer(versions: versions,
                            initialIndex: versions.lastIndex(where: { $0.content == ref.content }) ?? versions.count - 1)
         }
+    }
+}
+
+
+// MARK: - Export a rendered artifact (PDF / image)
+
+@MainActor
+enum ArtifactSnapshot {
+    private final class Loader: NSObject, WKNavigationDelegate {
+        var done: CheckedContinuation<Void, Never>?
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { done?.resume(); done = nil }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { done?.resume(); done = nil }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { done?.resume(); done = nil }
+    }
+
+    /// Loads the page off-screen at phone width and waits for scripts (React, Mermaid) to draw.
+    private static func render(_ html: String) async -> (WKWebView, Loader, UIWindow?) {
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 430, height: 900))
+        let loader = Loader()
+        web.navigationDelegate = loader
+        // Must be in a window to lay out and run scripts reliably.
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        web.alpha = 0.01
+        window?.addSubview(web)
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            loader.done = c
+            web.loadHTMLString(html, baseURL: URL(string: "https://clay.local/"))
+        }
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        if let h = try? await web.evaluateJavaScript("Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)") as? CGFloat, h > 0 {
+            web.frame.size.height = min(h, 20_000)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        return (web, loader, window)
+    }
+
+    private static func fileURL(_ title: String, _ ext: String) -> URL {
+        let safe = title.components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|")).joined(separator: "-")
+        let name = String((safe.isEmpty ? "Clay" : safe).prefix(60))
+        return FileManager.default.temporaryDirectory.appendingPathComponent(name + "." + ext)
+    }
+
+    static func pdf(html: String, title: String) async -> URL? {
+        let (web, loader, _) = await render(html)
+        defer { web.removeFromSuperview(); _ = loader }
+        let config = WKPDFConfiguration()
+        config.rect = CGRect(origin: .zero, size: web.scrollView.contentSize)
+        guard let data = try? await web.pdf(configuration: config) else { return nil }
+        let url = fileURL(title, "pdf")
+        return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+    }
+
+    static func png(html: String, title: String) async -> URL? {
+        let (web, loader, _) = await render(html)
+        defer { web.removeFromSuperview(); _ = loader }
+        let config = WKSnapshotConfiguration()
+        config.rect = CGRect(origin: .zero, size: web.scrollView.contentSize)
+        guard let image = try? await web.takeSnapshot(configuration: config), let data = image.pngData() else { return nil }
+        let url = fileURL(title, "png")
+        return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
     }
 }

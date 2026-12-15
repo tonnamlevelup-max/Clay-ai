@@ -94,11 +94,17 @@ struct Conversation: Identifiable, Codable, Hashable {
     var theme: String? = nil
     /// Incognito chats are never saved and don't use memory.
     var isIncognito: Bool = false
+    /// Long chats: older messages condensed into this summary so the model keeps the context.
+    var contextSummary: String = ""
+    /// Last message covered by `contextSummary`.
+    var summaryThroughID: UUID? = nil
+    /// Short description of the chat, shared with other chats in the same project.
+    var brief: String = ""
 
     var chatTheme: ChatTheme { ChatTheme(rawValue: theme ?? "") ?? .clay }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, messages, updatedAt, isStarred, projectID, theme
+        case id, title, messages, updatedAt, isStarred, projectID, theme, contextSummary, summaryThroughID, brief
     }
 
     /// The whole chat as Markdown, for sharing / exporting.
@@ -132,6 +138,9 @@ extension Conversation {
         isStarred = try c.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
         projectID = try c.decodeIfPresent(UUID.self, forKey: .projectID)
         theme = try c.decodeIfPresent(String.self, forKey: .theme)
+        contextSummary = try c.decodeIfPresent(String.self, forKey: .contextSummary) ?? ""
+        summaryThroughID = try c.decodeIfPresent(UUID.self, forKey: .summaryThroughID)
+        brief = try c.decodeIfPresent(String.self, forKey: .brief) ?? ""
     }
 }
 
@@ -150,6 +159,25 @@ struct MemoryItem: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var text: String
     var createdAt: Date = Date()
+    /// Set when the fact only matters inside one project.
+    var projectID: UUID? = nil
+    var updatedAt: Date? = nil
+
+    init(text: String, projectID: UUID? = nil) {
+        self.text = text
+        self.projectID = projectID
+    }
+
+    enum CodingKeys: String, CodingKey { case id, text, createdAt, projectID, updatedAt }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        projectID = try c.decodeIfPresent(UUID.self, forKey: .projectID)
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
+    }
 }
 
 enum Provider: String, Codable, CaseIterable, Identifiable {

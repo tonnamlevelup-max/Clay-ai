@@ -62,11 +62,20 @@ final class SpeechRecognizer: ObservableObject {
         }
     }
 
+    /// Listen while the AI is talking (voice mode barge-in): echo-cancelled mic, speaker stays on.
+    var duplex = false
+
     private func begin(localeIdentifier: String) {
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            if duplex {
+                try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
+            } else {
+                try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+                if engine.inputNode.isVoiceProcessingEnabled { try? engine.inputNode.setVoiceProcessingEnabled(false) }
+            }
             try session.setActive(true, options: .notifyOthersOnDeactivation)
+            if duplex { try? engine.inputNode.setVoiceProcessingEnabled(true) }
 
             let maybeRec = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)) ?? SFSpeechRecognizer()
             guard let rec = maybeRec, rec.isAvailable else {
@@ -118,6 +127,7 @@ final class SpeechRecognizer: ObservableObject {
         task?.cancel()
         task = nil
         isRecording = false
+        if duplex { return }   // the speaker may still be using the session
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
@@ -128,6 +138,8 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     static let shared = Speaker()
 
     @Published var speakingID: UUID?
+    /// Voice mode: keep the microphone usable while speaking so the user can interrupt.
+    var keepMicOpen = false
     private let synth = AVSpeechSynthesizer()
 
     override init() {
@@ -142,7 +154,12 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             return
         }
         synth.stopSpeaking(at: .immediate)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        if keepMicOpen {
+            try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .voiceChat,
+                                                             options: [.defaultToSpeaker, .allowBluetooth, .duckOthers])
+        } else {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        }
         try? AVAudioSession.sharedInstance().setActive(true)
 
         let clean = Self.plainText(text)

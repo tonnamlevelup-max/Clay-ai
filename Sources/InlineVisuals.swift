@@ -204,10 +204,28 @@ struct GeneratedFileCard: View {
     let file: GeneratedFile
     @State private var showPreview = false
     @State private var shareItem: SharedFile?
+    @State private var officeURL: URL?
+    @State private var quickLook: SharedFile?
 
     private var ext: String { (file.name as NSString).pathExtension.lowercased() }
+    private var office: OfficeFormat? { OfficeFormat(fileName: file.name) }
+
+    /// Word / Excel / PowerPoint: build the real file once, when first needed.
+    private func officeFile() -> URL? {
+        if let officeURL, FileManager.default.fileExists(atPath: officeURL.path) { return officeURL }
+        let url = OfficeExporter.make(name: file.name, content: file.content)
+        officeURL = url
+        return url
+    }
+
+    private var subtitle: String {
+        guard file.isComplete else { return tr("กำลังเขียนไฟล์…") }
+        if let office { return office.label + " · ." + office.rawValue }
+        return "\(ext.uppercased()) · \(ByteCountFormatter.string(fromByteCount: Int64(file.content.utf8.count), countStyle: .file))"
+    }
 
     private var icon: String {
+        if let office { return office.icon }
         switch ext {
         case "csv", "tsv": return "tablecells"
         case "md", "txt": return "doc.text"
@@ -229,16 +247,18 @@ struct GeneratedFileCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                Text(file.isComplete
-                     ? "\(ext.uppercased()) · \(ByteCountFormatter.string(fromByteCount: Int64(file.content.utf8.count), countStyle: .file))"
-                     : tr("กำลังเขียนไฟล์…"))
+                Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
             Spacer(minLength: 0)
             if file.isComplete {
                 Button {
-                    showPreview = true
+                    if office != nil {
+                        if let url = officeFile() { quickLook = SharedFile(url: url) }
+                    } else {
+                        showPreview = true
+                    }
                 } label: {
                     Image(systemName: "eye")
                         .font(.system(size: 15))
@@ -247,9 +267,8 @@ struct GeneratedFileCard: View {
                 }
                 .buttonStyle(.pressable)
                 Button {
-                    if let url = FileExporter.write(file.content, name: file.name) {
-                        shareItem = SharedFile(url: url)
-                    }
+                    let url = office != nil ? officeFile() : FileExporter.write(file.content, name: file.name)
+                    if let url { shareItem = SharedFile(url: url) }
                 } label: {
                     Image(systemName: "square.and.arrow.down")
                         .font(.system(size: 15, weight: .semibold))
@@ -283,6 +302,9 @@ struct GeneratedFileCard: View {
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.url])
                 .presentationDetents([.medium, .large])
+        }
+        .fullScreenCover(item: $quickLook) { item in
+            QuickLookSheet(url: item.url).ignoresSafeArea()
         }
     }
 }

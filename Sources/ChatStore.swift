@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import SwiftUI
 
 enum ImageStore {
     static var directory: URL {
@@ -134,7 +135,7 @@ final class ChatStore: ObservableObject {
     /// The next new chat will be incognito.
     @Published var incognitoMode = false
 
-    private var streamTask: Task<Void, Never>?
+    var streamTask: Task<Void, Never>?
     /// Agent: a message or e-mail waiting for the user to send.
     @Published var composeRequest: ComposeRequest?
     /// Agent: messages whose actions are running right now.
@@ -193,7 +194,7 @@ final class ChatStore: ObservableObject {
         conversations.removeAll { $0.isIncognito && $0.id != keep }
     }
 
-    private func index(of id: UUID) -> Int? {
+    func index(of id: UUID) -> Int? {
         conversations.firstIndex { $0.id == id }
     }
 
@@ -290,6 +291,10 @@ final class ChatStore: ObservableObject {
             conversations[ci].projectID = nil
         }
         if pendingProjectID == id { pendingProjectID = nil }
+        if memories.contains(where: { $0.projectID == id }) {
+            memories.removeAll { $0.projectID == id }
+            saveMemories()
+        }
         saveProjects()
         save()
     }
@@ -349,17 +354,40 @@ final class ChatStore: ObservableObject {
 
     // MARK: - Memory
 
-    func addMemory(_ text: String) {
+    func addMemory(_ text: String, projectID: UUID? = nil) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !memories.contains(where: { $0.text.lowercased() == t.lowercased() }) else { return }
-        memories.append(MemoryItem(text: t))
-        if memories.count > 100 { memories.removeFirst(memories.count - 100) }
+        memories.append(MemoryItem(text: t, projectID: projectID))
+        if memories.count > 150 { memories.removeFirst(memories.count - 150) }
         saveMemories()
+    }
+
+    /// Memories that apply to a chat: everything general, plus the facts of its project.
+    func memoryItems(for projectID: UUID?) -> [MemoryItem] {
+        memories.filter { $0.projectID == nil || ($0.projectID != nil && $0.projectID == projectID) }
+    }
+
+    func memoryBlock(projectID: UUID?) -> String {
+        let list = memoryItems(for: projectID)
+        guard !list.isEmpty else { return "" }
+        let general = list.filter { $0.projectID == nil }
+        let proj = list.filter { $0.projectID != nil }
+        var out = ""
+        if !general.isEmpty {
+            out += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant; don't list it or mention having memory unless asked):\n"
+            out += general.map { "- " + $0.text }.joined(separator: "\n")
+        }
+        if !proj.isEmpty {
+            out += "\n\nWhat you remember about this project from its earlier chats:\n"
+            out += proj.map { "- " + $0.text }.joined(separator: "\n")
+        }
+        return out
     }
 
     func updateMemory(_ item: MemoryItem) {
         guard let i = memories.firstIndex(where: { $0.id == item.id }) else { return }
         memories[i] = item
+        memories[i].updatedAt = Date()
         saveMemories()
     }
 
@@ -603,9 +631,8 @@ final class ChatStore: ObservableObject {
         var extras = ""
         let conv = current
         let incognito = conv?.isIncognito ?? incognitoMode
-        if settings.memoryEnabled && !memories.isEmpty && !incognito {
-            extras += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant):\n"
-            extras += memories.map { "- " + $0.text }.joined(separator: "\n")
+        if settings.memoryEnabled && !incognito {
+            extras += memoryBlock(projectID: conv?.projectID ?? pendingProjectID)
         }
         if let project = project(conv?.projectID ?? pendingProjectID) {
             extras += "\n\nThis chat belongs to the user's project \"\(project.name)\"."
@@ -734,6 +761,12 @@ final class ChatStore: ObservableObject {
 
     private func startStreaming(conversationID: UUID, settings: AppSettings, generateTitle: Bool, previousVariants: [String] = []) {
         guard let i = index(of: conversationID) else { return }
+        if settings.deepResearch, previousVariants.isEmpty,
+           let last = conversations[i].messages.last, last.role == .user,
+           !last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            startDeepResearch(conversationID: conversationID, settings: settings, generateTitle: generateTitle)
+            return
+        }
         agentSettings = settings
         var history = conversations[i].messages.filter { !$0.isError }.map(Self.withActionResults)
         let project = self.project(conversations[i].projectID)
@@ -745,9 +778,9 @@ final class ChatStore: ObservableObject {
 
         // Memory and project context, added after the base prompt for whichever model answers.
         var extras = ""
-        if settings.memoryEnabled && !memories.isEmpty && !conversations[i].isIncognito {
-            extras += "\n\nWhat you remember about the user from previous chats (use it naturally when relevant; don't list it or mention having memory unless asked):\n"
-            extras += memories.map { "- " + $0.text }.joined(separator: "\n")
+        var knowledgeCount = 0
+        if settings.memoryEnabled && !conversations[i].isIncognito {
+            extras += memoryBlock(projectID: conversations[i].projectID)
         }
         if let project = project {
             extras += "\n\nThis chat belongs to the user's project \"\(project.name)\"."
@@ -755,12 +788,20 @@ final class ChatStore: ObservableObject {
             if !instructions.isEmpty {
                 extras += "\nProject instructions (follow them in every reply):\n\(instructions)"
             }
+            let others = conversations(in: project.id)
+                .filter { $0.id != conversationID && !$0.brief.isEmpty }
+                .prefix(10)
+            if !others.isEmpty {
+                extras += "\nOther chats in this project (background only; bring them up when relevant):\n"
+                extras += others.map { "- \"\($0.title)\": \($0.brief)" }.joined(separator: "\n")
+            }
             if !project.files.isEmpty {
                 extras += "\nThe project's reference files are attached at the start of the conversation. Use them as background knowledge."
                 let knowledge = ChatMessage(role: .user,
                                             text: trf("[ไฟล์อ้างอิงของโปรเจกต์ %@]", project.name),
                                             files: project.files)
                 history.insert(knowledge, at: 0)
+                knowledgeCount = 1
             }
         }
 
@@ -795,6 +836,7 @@ final class ChatStore: ObservableObject {
 
         isStreaming = true
         streamingMessageID = messageID
+        let kCount = knowledgeCount
 
         streamTask = Task { @MainActor [weak self] in
             var request = firstRequest
@@ -809,6 +851,10 @@ final class ChatStore: ObservableObject {
 
             while true {
                 failure = nil
+                // Long chat: condense older messages so this model still gets the whole story.
+                if let self = self {
+                    request = await self.fitContext(request, conversationID: conversationID, knowledgeCount: kCount)
+                }
                 do {
                     for try await event in AIService.stream(request) {
                         guard let self = self else { return }
@@ -857,21 +903,24 @@ final class ChatStore: ObservableObject {
             if failure == nil && settings.memoryEnabled && !incognito {
                 self.updateMemories(conversationID: conversationID, replyID: messageID, request: request)
             }
+            if failure == nil && !incognito {
+                self.updateBrief(conversationID: conversationID, request: request)
+            }
         }
     }
 
-    private func message(_ convID: UUID, _ msgID: UUID) -> ChatMessage? {
+    func message(_ convID: UUID, _ msgID: UUID) -> ChatMessage? {
         guard let i = index(of: convID) else { return nil }
         return conversations[i].messages.first { $0.id == msgID }
     }
 
-    private func updateMessage(_ convID: UUID, _ msgID: UUID, _ change: (inout ChatMessage) -> Void) {
+    func updateMessage(_ convID: UUID, _ msgID: UUID, _ change: (inout ChatMessage) -> Void) {
         guard let i = index(of: convID),
               let mi = conversations[i].messages.firstIndex(where: { $0.id == msgID }) else { return }
         change(&conversations[i].messages[mi])
     }
 
-    private func finishStreaming(conversationID: UUID, messageID: UUID, error: Error?) {
+    func finishStreaming(conversationID: UUID, messageID: UUID, error: Error?) {
         if let loc = locate(messageID) {
             let text = conversations[loc.conv].messages[loc.msg].text
             let failed = error != nil
@@ -933,7 +982,117 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    private func makeTitle(conversationID: UUID, request: ChatRequest) {
+    // MARK: - Long chats (context compaction)
+
+    /// Rough size of what a model can take in one go, in characters.
+    static func contextBudget(_ provider: Provider) -> Int {
+        switch provider {
+        case .groq: return 24_000          // free tier: ~8k tokens per request
+        case .gemini, .anthropic: return 320_000
+        }
+    }
+
+    private static func cost(_ m: ChatMessage) -> Int {
+        var c = m.text.count + 40
+        c += m.images.count * 1_500
+        for f in m.files { c += f.isText ? f.size : f.size / 4 }
+        for r in m.actionResults.values { c += r.detail.count }
+        return c
+    }
+
+    @Published private(set) var compactingID: UUID?
+
+    /// Returns the request unchanged when it fits, otherwise with older messages replaced by a summary.
+    @MainActor func fitContext(_ request: ChatRequest, conversationID: UUID, knowledgeCount: Int) async -> ChatRequest {
+        let budget = Self.contextBudget(request.provider)
+        let all = request.messages
+        guard all.count > knowledgeCount + 2 else { return request }
+        let total = all.reduce(request.system.count) { $0 + Self.cost($1) }
+        guard total > budget else { return request }
+
+        let prefix = Array(all.prefix(knowledgeCount))
+        let body = Array(all.dropFirst(knowledgeCount))
+        let prefixCost = prefix.reduce(0) { $0 + Self.cost($1) }
+        let keepBudget = max(budget / 4, budget - request.system.count - prefixCost - budget / 5)
+
+        // Keep as many recent messages as fit; always keep the latest user message.
+        var keepFrom = body.count
+        var used = 0
+        for idx in stride(from: body.count - 1, through: 0, by: -1) {
+            let c = Self.cost(body[idx])
+            if used + c > keepBudget && keepFrom < body.count { break }
+            used += c
+            keepFrom = idx
+        }
+        // The kept part must start with a user message.
+        while keepFrom < body.count && body[keepFrom].role != .user { keepFrom += 1 }
+        if keepFrom >= body.count { keepFrom = body.lastIndex(where: { $0.role == .user }) ?? body.count - 1 }
+        guard keepFrom > 0 else { return request }
+
+        guard let ci = index(of: conversationID) else { return request }
+        var oldSummary = ""
+        var chunkStart = 0
+        if let through = conversations[ci].summaryThroughID,
+           let t = body.firstIndex(where: { $0.id == through }), t < keepFrom {
+            oldSummary = conversations[ci].contextSummary
+            chunkStart = t + 1
+        }
+        let chunk = Array(body[chunkStart..<keepFrom])
+
+        var summary = oldSummary
+        if !chunk.isEmpty {
+            compactingID = conversationID
+            summary = await summarize(old: oldSummary, chunk: chunk, using: request, budget: budget) ?? oldSummary
+            compactingID = nil
+            if let ci2 = index(of: conversationID), !summary.isEmpty {
+                conversations[ci2].contextSummary = summary
+                conversations[ci2].summaryThroughID = body[keepFrom - 1].id
+                save()
+            }
+        }
+
+        var out = request
+        out.messages = prefix + Array(body[keepFrom...])
+        if !summary.isEmpty {
+            out.system += "\n\nSummary of the earlier part of this conversation (older messages were condensed to save space; treat it as things you already know, and don't mention the summary):\n" + summary
+        }
+        return out
+    }
+
+    @MainActor private func summarize(old: String, chunk: [ChatMessage], using base: ChatRequest, budget: Int) async -> String? {
+        let room = Int(Double(budget) * 0.55) - old.count
+        let perMessage = max(200, min(1_500, room / max(chunk.count, 1)))
+        var transcript = ""
+        for m in chunk {
+            var t = ArtifactParser.stripArtifacts(m.text).trimmingCharacters(in: .whitespacesAndNewlines)
+            if m.isHidden { t = "(tool results) " + t }
+            if t.count > perMessage { t = String(t.prefix(perMessage)) + "…" }
+            if !m.files.isEmpty { t += " [files: " + m.files.map { $0.displayName }.joined(separator: ", ") + "]" }
+            if !m.images.isEmpty { t += " [\(m.images.count) image(s)]" }
+            transcript += (m.role == .user ? "User: " : "Assistant: ") + t + "\n\n"
+        }
+        var req = base
+        req.showThinking = false
+        req.webSearch = false
+        req.maxTokens = 2_000
+        req.system = """
+        You condense the earlier part of a chat so an AI assistant can continue it without the full history.
+        Write a compact summary in the same language the user writes in. Keep: the user's goals and requests, \
+        decisions made, important facts, names, numbers, code or file names, open questions, and anything the \
+        assistant promised to do. Drop small talk. Use short bullet points, at most about 350 words.
+        """
+        req.messages = [ChatMessage(role: .user, text: """
+        \(old.isEmpty ? "" : "Summary so far:\n\(old)\n\n")Messages to add to the summary:
+
+        \(transcript)
+        Write the updated summary now.
+        """)]
+        guard let raw = try? await AIService.complete(req) else { return nil }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : String(text.prefix(6_000))
+    }
+
+    func makeTitle(conversationID: UUID, request: ChatRequest) {
         guard let i = index(of: conversationID),
               var firstUser = conversations[i].messages.first(where: { $0.role == .user }) else { return }
         if firstUser.text.isEmpty, let f = firstUser.files.first { firstUser.text = "(a file named \(f.displayName))" }
@@ -956,7 +1115,7 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    /// Asks the model whether the latest exchange contains something worth remembering.
+    /// Asks the model whether the latest exchange changes what we remember: add, correct or forget facts.
     private func updateMemories(conversationID: UUID, replyID: UUID, request: ChatRequest) {
         guard let i = index(of: conversationID),
               let ri = conversations[i].messages.firstIndex(where: { $0.id == replyID }),
@@ -964,19 +1123,31 @@ final class ChatStore: ObservableObject {
         let reply = conversations[i].messages[ri]
         guard let userMessage = conversations[i].messages[..<ri].last(where: { $0.role == .user }),
               userMessage.text.count >= 6, !reply.isError else { return }
+        let projectID = conversations[i].projectID
+        let projectName = project(projectID)?.name
 
-        let existing = memories.isEmpty ? "(empty)" : memories.map { "- " + $0.text }.joined(separator: "\n")
+        let visible = memoryItems(for: projectID)
+        let existing = visible.isEmpty ? "(empty)" : visible.enumerated().map { n, m in
+            "\(n + 1). \(m.projectID == nil ? "" : "[project] ")\(m.text)"
+        }.joined(separator: "\n")
+
+        let projectLine = projectName.map {
+            "ADD PROJECT: <fact>    a fact that only matters for the project \"\($0)\" (its goals, decisions, names, status)\n"
+        } ?? ""
         var memoryRequest = request
         memoryRequest.showThinking = false
         memoryRequest.webSearch = false
         memoryRequest.maxTokens = 2000
         memoryRequest.system = """
-        You maintain a long-term memory about the user for their personal AI assistant.
-        From the latest exchange, extract NEW lasting facts worth remembering in future chats: the user's name, job, \
-        location, preferences, ongoing projects, goals, important personal details, or anything the user explicitly asks \
-        you to remember. Ignore one-off requests, general knowledge, temporary details, and anything already in memory.
-        Write each new fact as one short sentence in the user's language, each line starting with "- ".
-        If there is nothing new worth remembering, reply exactly: NONE
+        You maintain the long-term memory of a personal AI assistant.
+        Read the latest exchange and decide if the memory must change. Remember lasting facts: the user's name, \
+        job, location, preferences, goals, ongoing work, important personal details, and anything the user asks \
+        you to remember. Ignore one-off requests, general knowledge and temporary details.
+        Reply with one command per line, nothing else:
+        ADD: <fact>            a new fact about the user (one short sentence, in the user's language)
+        \(projectLine)UPDATE <n>: <fact>     memory <n> is outdated or wrong; replace it
+        DELETE <n>             memory <n> is no longer true, or the user asked to forget it
+        If nothing should change, reply exactly: NONE
         """
         memoryRequest.messages = [ChatMessage(role: .user, text: """
         Current memory:
@@ -990,15 +1161,77 @@ final class ChatStore: ObservableObject {
         Task { @MainActor [weak self] in
             guard let raw = try? await AIService.complete(memoryRequest) else { return }
             guard let self = self else { return }
-            let lines = raw.components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { $0.hasPrefix("- ") || $0.hasPrefix("* ") }
-                .map { String($0.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty && $0.count < 300 }
-            guard !lines.isEmpty else { return }
-            let before = self.memories.count
-            for line in lines.prefix(5) { self.addMemory(line) }
-            _ = before // memories are saved quietly, no on-screen notice
+            let changed = self.applyMemoryCommands(raw, visible: visible, projectID: projectID)
+            if changed {
+                withAnimation(Theme.spring) { self.memoryToast = tr("อัปเดตความจำแล้ว") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    withAnimation(Theme.spring) { self.memoryToast = nil }
+                }
+            }
+        }
+    }
+
+    /// Returns true if anything changed.
+    private func applyMemoryCommands(_ raw: String, visible: [MemoryItem], projectID: UUID?) -> Bool {
+        var changed = false
+        var deletes: [UUID] = []
+        var adds = 0
+        for rawLine in raw.components(separatedBy: "\n") {
+            var line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("- ") || line.hasPrefix("* ") { line = String(line.dropFirst(2)) }
+            let upper = line.uppercased()
+            func rest(after p: Int) -> String {
+                String(line.dropFirst(p)).trimmingCharacters(in: CharacterSet(charactersIn: " :")).trimmingCharacters(in: .whitespaces)
+            }
+            if upper.hasPrefix("ADD PROJECT:"), let pid = projectID {
+                let t = rest(after: 12)
+                if !t.isEmpty, t.count < 300, adds < 5 { addMemory(t, projectID: pid); adds += 1; changed = true }
+            } else if upper.hasPrefix("ADD:") {
+                let t = rest(after: 4)
+                if !t.isEmpty, t.count < 300, adds < 5 { addMemory(t); adds += 1; changed = true }
+            } else if upper.hasPrefix("UPDATE") {
+                let body = rest(after: 6)
+                let parts = body.split(separator: ":", maxSplits: 1)
+                if parts.count == 2, let n = Int(parts[0].trimmingCharacters(in: .whitespaces)),
+                   visible.indices.contains(n - 1) {
+                    var item = visible[n - 1]
+                    let t = parts[1].trimmingCharacters(in: .whitespaces)
+                    if !t.isEmpty && t.count < 300 && t != item.text { item.text = t; updateMemory(item); changed = true }
+                }
+            } else if upper.hasPrefix("DELETE") {
+                let digits = rest(after: 6).prefix { $0.isNumber }
+                if let n = Int(digits), visible.indices.contains(n - 1) { deletes.append(visible[n - 1].id) }
+            }
+        }
+        for id in deletes { deleteMemory(id); changed = true }
+        return changed
+    }
+
+    /// Projects: keep a 1–2 sentence description of each chat so other chats in the project know about it.
+    private func updateBrief(conversationID: UUID, request: ChatRequest) {
+        guard let i = index(of: conversationID), conversations[i].projectID != nil else { return }
+        let visible = conversations[i].messages.filter { !$0.isHidden && !$0.isError }
+        let n = visible.count
+        // Refresh at 2, 6, 12, 20, 30… messages.
+        guard [2, 6, 12, 20].contains(n) || (n > 20 && n % 10 == 0) else { return }
+        var transcript = ""
+        for m in visible.suffix(14) {
+            let t = ArtifactParser.stripArtifacts(m.text)
+            transcript += (m.role == .user ? "User: " : "Assistant: ") + String(t.prefix(600)) + "\n"
+        }
+        var req = request
+        req.showThinking = false
+        req.webSearch = false
+        req.maxTokens = 400
+        req.system = "Describe what this chat is about and where it stands, in 1–2 short sentences, in the user's language. Reply with the description only."
+        req.messages = [ChatMessage(role: .user, text: (conversations[i].brief.isEmpty ? "" : "Previous description: \(conversations[i].brief)\n\n") + transcript)]
+        Task { @MainActor [weak self] in
+            guard let raw = try? await AIService.complete(req), let self = self,
+                  let idx = self.index(of: conversationID) else { return }
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            self.conversations[idx].brief = String(text.prefix(400))
+            self.save()
         }
     }
 

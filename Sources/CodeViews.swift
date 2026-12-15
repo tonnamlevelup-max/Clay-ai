@@ -314,7 +314,13 @@ struct CodeSessionView: View {
     @State private var expanded: Set<UUID> = []
     @State private var renaming = false
     @State private var newTitle = ""
+    @State private var diffPath: DiffTarget?
+    @State private var showRepoPicker = false
+    @State private var pickedRepo: GitHubRepo?
+    @State private var confirmSwitch: GitHubRepo??
     @FocusState private var focused: Bool
+
+    struct DiffTarget: Identifiable { let path: String; var id: String { path } }
 
     private var session: CodeSession? { code.session(id) }
     private var running: Bool { code.isRunning(id) }
@@ -333,6 +339,7 @@ struct CodeSessionView: View {
                             }
                             ForEach(s.steps) { step in stepView(step) }
                             if !s.pending.isEmpty && !running { pendingCard(s) }
+                            if let r = s.review, !running { reviewCard(s, r) }
                             if let pr = s.prURL { linkCard(icon: "arrow.triangle.pull", title: "Pull Request", url: pr) }
                         }
                         if running { CogitatingView(text: code.phase[id] ?? "Cogitating…") }
@@ -350,6 +357,26 @@ struct CodeSessionView: View {
             composer
         }
         .background(Theme.background.ignoresSafeArea())
+        .sheet(item: $diffPath) { t in
+            DiffSheet(path: t.path,
+                      old: session?.originals[t.path] ?? nil,
+                      new: session?.pending[t.path] ?? nil,
+                      unknownOriginal: session?.originals[t.path] == nil)
+        }
+        .sheet(isPresented: $showRepoPicker, onDismiss: {
+            guard let s = session, pickedRepo?.fullName != s.repo else { return }
+            if s.pending.isEmpty { code.switchRepo(id, to: pickedRepo) } else { confirmSwitch = .some(pickedRepo) }
+        }) {
+            RepoPickerSheet(selected: $pickedRepo)
+        }
+        .confirmationDialog(tr("ทิ้งการแก้ไขที่ยังไม่ได้ commit?"), isPresented: Binding(
+            get: { confirmSwitch != nil }, set: { if !$0 { confirmSwitch = nil } }), titleVisibility: .visible) {
+            Button(tr("ทิ้งแล้วเปลี่ยน repository"), role: .destructive) {
+                if let r = confirmSwitch { code.switchRepo(id, to: r) }
+                confirmSwitch = nil
+            }
+            Button(tr("ยกเลิก"), role: .cancel) { confirmSwitch = nil }
+        }
         .alert(tr("เปลี่ยนชื่อ"), isPresented: $renaming) {
             TextField("", text: $newTitle)
             Button(tr("บันทึก")) { code.rename(id, newTitle) }
@@ -371,6 +398,13 @@ struct CodeSessionView: View {
                 }
                 if let pr = session?.prURL, let u = URL(string: pr) {
                     Button { openURL(u) } label: { Label("Pull Request", systemImage: "arrow.triangle.pull") }
+                }
+                if !running {
+                    Button {
+                        let current = session?.repo
+                        pickedRepo = GitHubAccount.shared.repos.first { $0.fullName == current }
+                        showRepoPicker = true
+                    } label: { Label(tr("เปลี่ยน repository"), systemImage: "arrow.left.arrow.right") }
                 }
                 Button { newTitle = session?.title ?? ""; renaming = true } label: { Label(tr("เปลี่ยนชื่อ"), systemImage: "pencil") }
                 Button { code.archive(id, !(session?.archived ?? false)) } label: {
@@ -484,10 +518,22 @@ struct CodeSessionView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
             ForEach(s.pending.keys.sorted(), id: \.self) { path in
-                Text(((s.pending[path] ?? nil) == nil ? "− " : "± ") + path)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
+                Button { diffPath = DiffTarget(path: path) } label: {
+                    HStack(spacing: 8) {
+                        Text(((s.pending[path] ?? nil) == nil ? "− " : "± ") + path)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                        Spacer(minLength: 4)
+                        let st = DiffEngine.stats(old: s.originals[path] ?? nil, new: s.pending[path] ?? nil)
+                        Text("+\(st.added)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.green)
+                        Text("−\(st.removed)").font(.system(size: 11, design: .monospaced)).foregroundStyle(.red)
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             if s.repo != nil {
                 Button { code.commitPending(id) } label: {
@@ -498,6 +544,52 @@ struct CodeSessionView: View {
                         .background(Color.white, in: Capsule())
                 }
                 .buttonStyle(.pressable)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.composer, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func reviewCard(_ s: CodeSession, _ r: CodeReviewDraft) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "text.bubble").foregroundStyle(Theme.accent)
+                Text(trf("ร่างรีวิว PR #%@", r.number))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer()
+                Text(r.event == "APPROVE" ? "Approve" : (r.event == "REQUEST_CHANGES" ? "Request changes" : "Comment"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(r.event == "APPROVE" ? Color.green : (r.event == "REQUEST_CHANGES" ? Color.orange : Theme.textSecondary))
+            }
+            MarkdownView(text: r.body)
+            Text(tr("รีวิวนี้ยังไม่ได้โพสต์ คนอื่นจะเห็นหลังจากคุณกดโพสต์"))
+                .font(.caption)
+                .foregroundStyle(Theme.textTertiary)
+            HStack(spacing: 10) {
+                Button { code.postReview(id) } label: {
+                    Text(tr("โพสต์ไป GitHub"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.black)
+                        .padding(.horizontal, 16).padding(.vertical, 9)
+                        .background(Color.white, in: Capsule())
+                }
+                .buttonStyle(.pressable)
+                Button { UIPasteboard.general.string = r.body } label: {
+                    Image(systemName: "doc.on.doc")
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.background, in: Circle())
+                }
+                .buttonStyle(.pressable)
+                Button { code.discardReview(id) } label: {
+                    Text(tr("ทิ้ง"))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 12).padding(.vertical, 9)
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(14)
@@ -720,5 +812,149 @@ struct RepoPickerSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("ปิด")) { dismiss() } } }
         }
         .task { if github.repos.isEmpty { await github.loadRepos() } }
+    }
+}
+
+
+// MARK: - Diff
+
+enum DiffEngine {
+    enum Kind { case same, added, removed, gap }
+    struct Line: Identifiable { let id: Int; let kind: Kind; let text: String; let oldNo: Int?; let newNo: Int? }
+
+    static func lines(_ s: String?) -> [String] {
+        guard let s, !s.isEmpty else { return [] }
+        return s.components(separatedBy: "\n")
+    }
+
+    static func stats(old: String?, new: String?) -> (added: Int, removed: Int) {
+        let a = lines(old), b = lines(new)
+        if a.count + b.count > 20_000 { return (b.count, a.count) }
+        let d = b.difference(from: a)
+        return (d.insertions.count, d.removals.count)
+    }
+
+    /// Unified diff with 3 lines of context around each change.
+    static func unified(old: String?, new: String?) -> [Line] {
+        let a = lines(old), b = lines(new)
+        var removed = Set<Int>(), inserted = Set<Int>()
+        if a.count + b.count <= 20_000 {
+            for change in b.difference(from: a) {
+                switch change {
+                case .remove(let o, _, _): removed.insert(o)
+                case .insert(let o, _, _): inserted.insert(o)
+                }
+            }
+        } else {
+            removed = Set(a.indices); inserted = Set(b.indices)
+        }
+        var all: [(Kind, String, Int?, Int?)] = []
+        var i = 0, j = 0
+        while i < a.count || j < b.count {
+            if i < a.count && removed.contains(i) { all.append((.removed, a[i], i + 1, nil)); i += 1 }
+            else if j < b.count && inserted.contains(j) { all.append((.added, b[j], nil, j + 1)); j += 1 }
+            else if i < a.count && j < b.count { all.append((.same, b[j], i + 1, j + 1)); i += 1; j += 1 }
+            else if i < a.count { all.append((.removed, a[i], i + 1, nil)); i += 1 }
+            else { all.append((.added, b[j], nil, j + 1)); j += 1 }
+        }
+        // Keep changes plus 3 lines of context; fold the rest.
+        var keep = [Bool](repeating: false, count: all.count)
+        for (k, l) in all.enumerated() where l.0 != .same {
+            for x in max(0, k - 3)...min(all.count - 1, k + 3) { keep[x] = true }
+        }
+        var out: [Line] = []
+        var hidden = 0
+        for (k, l) in all.enumerated() {
+            if keep[k] {
+                if hidden > 0 { out.append(Line(id: out.count, kind: .gap, text: trf("⋯ %@ บรรทัดที่ไม่เปลี่ยน", hidden), oldNo: nil, newNo: nil)); hidden = 0 }
+                out.append(Line(id: out.count, kind: l.0, text: l.1, oldNo: l.2, newNo: l.3))
+            } else {
+                hidden += 1
+            }
+            if out.count > 4_000 { break }
+        }
+        if hidden > 0 { out.append(Line(id: out.count, kind: .gap, text: trf("⋯ %@ บรรทัดที่ไม่เปลี่ยน", hidden), oldNo: nil, newNo: nil)) }
+        return out
+    }
+}
+
+struct DiffSheet: View {
+    let path: String
+    let old: String?
+    let new: String?
+    var unknownOriginal = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var lines: [DiffEngine.Line] = []
+    @State private var stats = (added: 0, removed: 0)
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if unknownOriginal && new != nil {
+                        Text(tr("ไม่มีต้นฉบับของไฟล์นี้ในเครื่อง จึงแสดงเป็นไฟล์ใหม่ทั้งหมด"))
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(12)
+                    }
+                    if new == nil {
+                        Label(tr("ไฟล์นี้จะถูกลบ"), systemImage: "trash")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .padding(12)
+                    }
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(lines) { line in row(line) }
+                    }
+                }
+            }
+            .background(Theme.background)
+            .navigationTitle((path as NSString).lastPathComponent)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("ปิด")) { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 6) {
+                        Text("+\(stats.added)").foregroundStyle(.green)
+                        Text("−\(stats.removed)").foregroundStyle(.red)
+                    }
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                }
+            }
+        }
+        .task {
+            let o = old, n = new
+            let result = await Task.detached { (DiffEngine.unified(old: o, new: n), DiffEngine.stats(old: o, new: n)) }.value
+            lines = result.0
+            stats = result.1
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ line: DiffEngine.Line) -> some View {
+        switch line.kind {
+        case .gap:
+            Text(line.text)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Theme.composer.opacity(0.6))
+        default:
+            HStack(alignment: .top, spacing: 6) {
+                Text(line.newNo.map(String.init) ?? line.oldNo.map(String.init) ?? "")
+                    .frame(width: 34, alignment: .trailing)
+                    .foregroundStyle(Theme.textTertiary)
+                Text(line.kind == .added ? "+" : (line.kind == .removed ? "−" : " "))
+                    .foregroundStyle(line.kind == .added ? Color.green : (line.kind == .removed ? Color.red : Theme.textTertiary))
+                Text(line.text.isEmpty ? " " : line.text)
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 11.5, design: .monospaced))
+            .padding(.horizontal, 8).padding(.vertical, 1.5)
+            .background(line.kind == .added ? Color.green.opacity(0.14) : (line.kind == .removed ? Color.red.opacity(0.14) : Color.clear))
+        }
     }
 }

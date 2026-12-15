@@ -236,6 +236,27 @@ struct ProjectDetailView: View {
                             }
                         }
 
+                        let projectMemories = store.memories.filter { $0.projectID == projectID }
+                        Section {
+                            if projectMemories.isEmpty {
+                                Text(tr("AI จะจดเรื่องสำคัญของโปรเจกต์ไว้เองระหว่างคุย เช่น เป้าหมาย การตัดสินใจ หรือชื่อสิ่งต่างๆ"))
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                            ForEach(projectMemories) { item in
+                                Text(item.text)
+                                    .font(.callout)
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .swipeActions {
+                                        Button(role: .destructive) { store.deleteMemory(item.id) } label: {
+                                            Label(tr("ลบ"), systemImage: "trash")
+                                        }
+                                    }
+                            }
+                        } header: {
+                            Text(tr("สิ่งที่ AI รู้เกี่ยวกับโปรเจกต์นี้"))
+                        }
+
                         Section(tr("แชตในโปรเจกต์")) {
                             let chats = store.conversations(in: projectID)
                             if chats.isEmpty {
@@ -251,6 +272,12 @@ struct ProjectDetailView: View {
                                         Text(c.title)
                                             .foregroundStyle(Theme.textPrimary)
                                             .lineLimit(1)
+                                        if !c.brief.isEmpty {
+                                            Text(c.brief)
+                                                .font(.caption)
+                                                .foregroundStyle(Theme.textSecondary)
+                                                .lineLimit(2)
+                                        }
                                         Text(c.updatedAt, style: .relative)
                                             .font(.caption)
                                             .foregroundStyle(Theme.textSecondary)
@@ -293,6 +320,13 @@ struct MemoryListView: View {
     @State private var confirmClear = false
     @State private var editing: MemoryItem?
     @State private var editText = ""
+    @State private var query = ""
+
+    private var shown: [MemoryItem] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let all = Array(store.memories.reversed())
+        return q.isEmpty ? all : all.filter { $0.text.lowercased().contains(q) }
+    }
 
     var body: some View {
         List {
@@ -323,13 +357,20 @@ struct MemoryListView: View {
                     Text(tr("ยังไม่มีความจำ"))
                         .foregroundStyle(Theme.textSecondary)
                 }
-                ForEach(store.memories.reversed()) { item in
+                ForEach(shown) { item in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.text)
                             .foregroundStyle(Theme.textPrimary)
-                        Text(item.createdAt, style: .date)
-                            .font(.caption2)
-                            .foregroundStyle(Theme.textSecondary)
+                        HStack(spacing: 6) {
+                            if let p = store.project(item.projectID) {
+                                Text("\(p.emoji) \(p.name)")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(Theme.accent)
+                            }
+                            Text(item.updatedAt ?? item.createdAt, style: .date)
+                                .font(.caption2)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
                     }
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) {
@@ -350,7 +391,7 @@ struct MemoryListView: View {
                 Text(trf("สิ่งที่ AI จำได้ (%@)", store.memories.count))
             } footer: {
                 if !store.memories.isEmpty {
-                    Text(tr("ปัดซ้ายเพื่อแก้ไขหรือลบ"))
+                    Text(tr("ปัดซ้ายเพื่อแก้ไขหรือลบ · AI จะแก้หรือลบความจำที่ล้าสมัยให้เองด้วย"))
                 }
             }
 
@@ -362,6 +403,7 @@ struct MemoryListView: View {
         }
         .navigationTitle(tr("ความจำ"))
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: tr("ค้นหาความจำ"))
         .confirmationDialog(tr("ลบความจำทั้งหมด?"), isPresented: $confirmClear, titleVisibility: .visible) {
             Button(tr("ลบทั้งหมด"), role: .destructive) { store.clearMemories() }
             Button(tr("ยกเลิก"), role: .cancel) {}

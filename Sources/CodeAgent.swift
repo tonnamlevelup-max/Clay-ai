@@ -40,11 +40,50 @@ struct CodeSession: Identifiable, Codable, Hashable {
     var lastCommit: String? = nil
     var created = Date()
     var updated = Date()
+    /// Text of each edited file before the first edit (nil = new file), for the diff view.
+    var originals: [String: String?] = [:]
+    /// A pull-request review written by the agent, waiting for the user to post it.
+    var review: CodeReviewDraft? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, repo, baseBranch, branch, directToBase, steps, turns, pending, status, archived, prURL, lastCommit, created, updated, originals, review
+    }
 
     var isRunning: Bool { status == "running" }
     var branchURL: String? {
         guard let repo else { return nil }
         return "https://github.com/\(repo)/tree/\(branch)"
+    }
+}
+
+struct CodeReviewDraft: Codable, Hashable {
+    var number: Int
+    var title: String = ""
+    var body: String
+    var event: String = "COMMENT"   // COMMENT | APPROVE | REQUEST_CHANGES
+}
+
+extension CodeSession {
+    /// Tolerant decoding so sessions saved by older versions still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(title: try c.decodeIfPresent(String.self, forKey: .title) ?? "Session")
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        repo = try c.decodeIfPresent(String.self, forKey: .repo)
+        baseBranch = try c.decodeIfPresent(String.self, forKey: .baseBranch) ?? "main"
+        branch = try c.decodeIfPresent(String.self, forKey: .branch) ?? "main"
+        directToBase = try c.decodeIfPresent(Bool.self, forKey: .directToBase) ?? false
+        steps = try c.decodeIfPresent([CodeStep].self, forKey: .steps) ?? []
+        turns = try c.decodeIfPresent([CodeTurn].self, forKey: .turns) ?? []
+        pending = try c.decodeIfPresent([String: String?].self, forKey: .pending) ?? [:]
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "idle"
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        prURL = try c.decodeIfPresent(String.self, forKey: .prURL)
+        lastCommit = try c.decodeIfPresent(String.self, forKey: .lastCommit)
+        created = try c.decodeIfPresent(Date.self, forKey: .created) ?? Date()
+        updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? Date()
+        originals = (try? c.decodeIfPresent([String: String?].self, forKey: .originals)) ?? [:]
+        review = try? c.decodeIfPresent(CodeReviewDraft.self, forKey: .review)
     }
 }
 
@@ -211,6 +250,49 @@ final class CodeStore: ObservableObject {
         update(id) { $0.title = t }
     }
 
+    /// Point the session at another repository (a new work branch is made on the first commit).
+    func switchRepo(_ id: UUID, to repo: GitHubRepo?) {
+        guard tasks[id] == nil else { return }
+        update(id) { s in
+            s.repo = repo?.fullName
+            s.baseBranch = repo?.defaultBranch ?? "main"
+            s.directToBase = false
+            s.branch = repo == nil ? "main" : "clay/" + Self.slug(s.title) + "-" + String(UUID().uuidString.prefix(4)).lowercased()
+            s.pending = [:]
+            s.originals = [:]
+            s.prURL = nil
+            s.lastCommit = nil
+            s.review = nil
+            s.steps.append(CodeStep(kind: .info, text: repo.map { trf("เปลี่ยนไปใช้ %@", $0.fullName) } ?? tr("ไม่ใช้ repository แล้ว")))
+        }
+    }
+
+    func discardReview(_ id: UUID) {
+        update(id) { $0.review = nil }
+    }
+
+    /// Posts the drafted review to GitHub; only runs when the user taps the button.
+    func postReview(_ id: UUID) {
+        guard let s = session(id), let repo = s.repo, let draft = s.review, tasks[id] == nil else { return }
+        let token = GitHubAccount.shared.token
+        tasks[id] = Task { [weak self] in
+            guard let self else { return }
+            self.phase[id] = tr("กำลังโพสต์รีวิว…")
+            do {
+                let url = try await GitHubAPI(token: token).postReview(repo, number: draft.number, body: draft.body, event: draft.event)
+                self.update(id) {
+                    $0.review = nil
+                    $0.steps.append(CodeStep(kind: .tool, text: trf("โพสต์รีวิว PR #%@ แล้ว", draft.number), icon: "text.bubble",
+                                             link: url.isEmpty ? "https://github.com/\(repo)/pull/\(draft.number)" : url))
+                }
+            } catch {
+                self.update(id) { $0.steps.append(CodeStep(kind: .error, text: error.localizedDescription, ok: false)) }
+            }
+            self.tasks[id] = nil
+            self.phase[id] = nil
+        }
+    }
+
     /// Commit leftover edits by hand (after a stop).
     func commitPending(_ id: UUID) {
         guard let s = session(id), let repo = s.repo, !s.pending.isEmpty, tasks[id] == nil else { return }
@@ -227,6 +309,7 @@ final class CodeStore: ObservableObject {
                 let sha = try await api.commit(repo, branch: s.branch, message: "Clay: " + s.title, changes: s.pending)
                 self.update(id) {
                     $0.pending = [:]
+                    $0.originals = [:]
                     $0.lastCommit = sha
                     $0.steps.append(CodeStep(kind: .tool, text: trf("Commit %@ ไปที่ %@", String(sha.prefix(7)), s.branch),
                                              icon: "checkmark.circle", link: "https://github.com/\(repo)/commit/\(sha)"))
@@ -450,6 +533,10 @@ final class CodeAgent {
         - run_workflow {"name":"optional workflow name"} — run the repo's GitHub Actions workflow on your branch (or follow the run your commit started), wait for it, and get the result with the important error lines. Use it to verify builds; fix errors and repeat (at most 3 attempts, then explain).
         - open_pr {"title":"…","body":"…"} — open a pull request from your branch to the base branch.
         - run_code {"language":"python|javascript","code":"…"} — run a snippet on the phone to test logic.
+        - list_prs {} — open pull requests.
+        - read_pr {"number":12} — a pull request's description, files and diff.
+        - checkout_pr {"number":12} — work on that pull request's branch (your commits go into it).
+        - review_pr {"number":12,"body":"Markdown review","event":"COMMENT|APPROVE|REQUEST_CHANGES"} — draft a review. The user sees it and decides whether to post it; you never post it yourself. Point to files and lines, explain bugs and risks, suggest fixes.
         - ask_user {"question":"…"} — ask when the request is unclear or a decision is the user's.
         - done {"summary":"…"}
 
@@ -460,6 +547,7 @@ final class CodeAgent {
         - Commit when a coherent change is complete. Don't commit secrets.
         - If the user asks to build or fix a build, commit then run_workflow, read errors, fix, and repeat.
         - On a work branch, open a pull request at the end unless the user said not to.
+        - To review a pull request: read_pr, read the files you need for context, then review_pr, then done.
         - The done summary is shown to the user: write it in the user's language, short and clear, with links.
         """
     }
@@ -532,6 +620,10 @@ final class CodeAgent {
             case "run_workflow": return try await runWorkflow(c)
             case "open_pr": return try await openPR(c)
             case "run_code": return await runCode(c)
+            case "list_prs": return try await listPRs()
+            case "read_pr": return try await readPR(c)
+            case "checkout_pr": return try await checkoutPR(c)
+            case "review_pr": return reviewPR(c)
             default:
                 return "Unknown tool \"\(c.tool)\"."
             }
@@ -668,7 +760,11 @@ final class CodeAgent {
     }
 
     private func stage(_ path: String, _ text: String?) {
-        store.update(sessionID) { $0.pending[path] = .some(text) }
+        let before = fileCache[path]
+        store.update(sessionID) { s in
+            if s.originals[path] == nil { s.originals[path] = .some(before) }
+            s.pending[path] = .some(text)
+        }
         if let text { fileCache[path] = text } else { fileCache[path] = nil }
     }
 
@@ -735,6 +831,7 @@ final class CodeAgent {
         let files = s.pending.count
         store.update(sessionID) {
             $0.pending = [:]
+            $0.originals = [:]
             $0.lastCommit = sha
         }
         tree = nil
@@ -809,6 +906,58 @@ final class CodeAgent {
         store.update(sessionID) { $0.prURL = url }
         addStep(CodeStep(kind: .tool, text: tr("เปิด Pull Request แล้ว"), icon: "arrow.triangle.pull", link: url))
         return "Opened pull request: \(url)"
+    }
+
+    private func listPRs() async throws -> String {
+        let repo = try requireRepo()
+        setPhase(tr("กำลังดู Pull Requests…"))
+        let list = try await api.pulls(repo)
+        addStep(CodeStep(kind: .tool, text: tr("ดู Pull Requests"), detail: "\(list.count) open", icon: "arrow.triangle.pull"))
+        if list.isEmpty { return "No open pull requests." }
+        return list.map { "#\($0.number) \($0.title) (\($0.head) → \($0.base)) by \($0.author)" }.joined(separator: "\n")
+    }
+
+    private func readPR(_ c: Call) async throws -> String {
+        let repo = try requireRepo()
+        guard let n = c.int("number") else { return "read_pr needs a number." }
+        setPhase(trf("กำลังอ่าน PR #%@…", n))
+        let pr = try await api.pull(repo, number: n)
+        var diff = try await api.pullDiff(repo, number: n)
+        let size = diff.count
+        if diff.count > 60_000 { diff = String(diff.prefix(60_000)) + "\n…(diff truncated; read files directly for the rest)" }
+        addStep(CodeStep(kind: .tool, text: trf("อ่าน PR #%@", n), detail: pr.title + "\n\(size) chars of diff", icon: "arrow.triangle.pull",
+                         link: pr.url))
+        return "PR #\(n): \(pr.title)\nBy \(pr.author). \(pr.head) → \(pr.base). State: \(pr.state)\n\n\(pr.body.prefix(4000))\n\nDiff:\n\(diff)"
+    }
+
+    private func checkoutPR(_ c: Call) async throws -> String {
+        let repo = try requireRepo()
+        guard let n = c.int("number") else { return "checkout_pr needs a number." }
+        guard let s = session else { return "No session." }
+        if !s.pending.isEmpty { return "Commit or discard the current edits first." }
+        let pr = try await api.pull(repo, number: n)
+        store.update(sessionID) {
+            $0.branch = pr.head
+            $0.baseBranch = pr.base
+            $0.directToBase = false
+            $0.prURL = pr.url
+        }
+        branchExists = true
+        tree = nil
+        fileCache = [:]
+        addStep(CodeStep(kind: .tool, text: trf("ทำงานบน PR #%@", n), detail: pr.head, icon: "arrow.triangle.branch", link: pr.url))
+        return "Now working on branch \(pr.head) of PR #\(n). Commits go into the pull request."
+    }
+
+    private func reviewPR(_ c: Call) -> String {
+        guard let n = c.int("number") else { return "review_pr needs a number." }
+        let body = (c.str("body") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return "review_pr needs a body." }
+        var event = (c.str("event") ?? "COMMENT").uppercased()
+        if !["COMMENT", "APPROVE", "REQUEST_CHANGES"].contains(event) { event = "COMMENT" }
+        store.update(sessionID) { $0.review = CodeReviewDraft(number: n, body: body, event: event) }
+        addStep(CodeStep(kind: .tool, text: trf("ร่างรีวิว PR #%@", n), icon: "text.bubble"))
+        return "Review drafted. The user will read it and decide whether to post it on GitHub."
     }
 
     private func runCode(_ c: Call) async -> String {

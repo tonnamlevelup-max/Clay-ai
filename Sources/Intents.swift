@@ -9,6 +9,7 @@ final class AppActions: ObservableObject {
         case newChat
         case voice
         case ask(String)
+        case shared
     }
 
     @Published var pending: Action?
@@ -22,6 +23,8 @@ final class AppActions: ObservableObject {
             return
         case "voice":
             pending = .voice
+        case "share":
+            pending = .shared
         case "ask":
             let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "text" })?.value ?? ""

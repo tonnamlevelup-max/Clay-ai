@@ -16,6 +16,7 @@ struct MessageView: View {
     var findHighlight: FindHighlight = .none
 
     @ObservedObject private var speaker = Speaker.shared
+    @EnvironmentObject private var chatStore: ChatStore
     @State private var pdfShare: SharedFile?
 
     private func exportPDF() {
@@ -120,7 +121,15 @@ struct MessageView: View {
                 .background(Color.orange.opacity(0.08))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
             } else if message.text.isEmpty && isStreaming {
-                if message.thinking.isEmpty {
+                if chatStore.compactingID != nil {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(tr("กำลังสรุปข้อความเก่าเพื่อให้คุยต่อได้ยาวๆ…"))
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .padding(.vertical, 6)
+                } else if message.thinking.isEmpty {
                     TypingIndicator()
                         .padding(.vertical, 6)
                 }

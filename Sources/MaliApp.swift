@@ -76,6 +76,8 @@ struct AppContainer: View {
                 BackgroundKeeper.shared.appWentToBackground()
                 CodeStore.shared.saveNow()
             } else if scenePhase == .active {
+                // Opened by hand after sharing (if the share sheet couldn't switch apps itself).
+                if SharedInbox.hasPending && AppActions.shared.pending == nil { AppActions.shared.pending = .shared }
                 LiveActivityManager.shared.appBecameActive()
                 BackgroundKeeper.shared.appBecameActive()
             }

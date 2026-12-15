@@ -415,6 +415,7 @@ struct ModelSettings: View {
 
 struct AppearanceSettings: View {
     @EnvironmentObject private var settings: AppSettings
+    @AppStorage("voiceBargeIn") private var voiceBargeIn = true
     @State private var speechLanguage = SpeechLanguage.current
 
     var body: some View {
@@ -458,6 +459,9 @@ struct AppearanceSettings: View {
                             Text("\(voice.id) · \(voice.detail)").tag(voice.id)
                         }
                     }
+                }
+                Toggle(isOn: $voiceBargeIn) {
+                    SettingLabel(title: tr("พูดแทรกได้"), detail: tr("โหมดเสียงแบบเดิม: พูดขึ้นมาตอน AI กำลังพูด แล้ว AI จะหยุดฟังทันที"), icon: "hand.raised")
                 }
             } header: {
                 Text(tr("โหมดเสียง"))
