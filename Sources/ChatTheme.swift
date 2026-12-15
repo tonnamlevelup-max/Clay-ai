@@ -9,6 +9,7 @@ private func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
 enum ChatTheme: String, CaseIterable, Identifiable, Codable {
     case clay
     case love
+    case aurora
 
     var id: String { rawValue }
 
@@ -16,6 +17,7 @@ enum ChatTheme: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .clay: return "Clay"
         case .love: return "Love"
+        case .aurora: return "Aurora"
         }
     }
 
@@ -23,6 +25,7 @@ enum ChatTheme: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .clay: return tr("ค่าเริ่มต้น เรียบ อุ่น")
         case .love: return tr("ชมพูหวาน มีหัวใจลอย")
+        case .aurora: return tr("แสงสีเคลื่อนไหวช้าๆ (Beta)")
         }
     }
 
@@ -30,6 +33,7 @@ enum ChatTheme: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .clay: return "circle.lefthalf.filled"
         case .love: return "heart.fill"
+        case .aurora: return "sparkles"
         }
     }
 
@@ -37,6 +41,7 @@ enum ChatTheme: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .clay: return Theme.accent
         case .love: return adaptive(0xF0457F, 0xFF6B9D)
+        case .aurora: return adaptive(0x7B5CE0, 0xA48BFF)
         }
     }
 
@@ -44,6 +49,10 @@ enum ChatTheme: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .clay:
             return AnyShapeStyle(Theme.userBubble)
+        case .aurora:
+            return AnyShapeStyle(LinearGradient(
+                colors: [adaptive(0x8E6CF0, 0x7B5CE0), adaptive(0xE0558C, 0xC73E78)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
         case .love:
             return AnyShapeStyle(LinearGradient(
                 colors: [adaptive(0xFF8FB8, 0xE0558C), adaptive(0xF5568F, 0xC73E78)],
@@ -55,6 +64,7 @@ enum ChatTheme: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .clay: return Theme.textPrimary
         case .love: return .white
+        case .aurora: return .white
         }
     }
 }
@@ -82,6 +92,8 @@ struct ChatBackground: View {
             switch theme {
             case .clay:
                 Theme.background
+            case .aurora:
+                AuroraBackground()
             case .love:
                 LinearGradient(
                     colors: [adaptive(0xFFE3EE, 0x2A1622), adaptive(0xFFF6F9, 0x1C1517)],

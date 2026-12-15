@@ -416,6 +416,9 @@ struct ModelSettings: View {
 struct AppearanceSettings: View {
     @EnvironmentObject private var settings: AppSettings
     @AppStorage("voiceBargeIn") private var voiceBargeIn = true
+    @AppStorage("fxEnabled") private var fxEnabled = true
+    @AppStorage("fxSounds") private var fxSounds = true
+    @AppStorage("fxStreamHaptics") private var fxStreamHaptics = true
     @State private var speechLanguage = SpeechLanguage.current
 
     var body: some View {
@@ -431,6 +434,35 @@ struct AppearanceSettings: View {
                 .listRowInsets(EdgeInsets())
             } header: {
                 Text("Language / ภาษา")
+            }
+
+            Section {
+                Toggle(isOn: $fxEnabled.animation()) {
+                    SettingLabel(title: tr("เอฟเฟกต์และแอนิเมชัน"), detail: tr("ข้อความเฟดขึ้น, โลโก้ขยับตอนคิด, รูปค่อยๆ ปรากฏ, ขอบจอเรืองแสงตอนทำงาน, วงกลมเสียงแบบของเหลว"), icon: "sparkles")
+                }
+                if fxEnabled {
+                    Toggle(isOn: $fxSounds) {
+                        SettingLabel(title: tr("เสียงเอฟเฟกต์"), detail: tr("เสียงสั้นๆ ตอนส่ง ตอบเสร็จ รูปเสร็จ และงานเสร็จ"), icon: "speaker.wave.2")
+                    }
+                    Toggle(isOn: $fxStreamHaptics) {
+                        SettingLabel(title: tr("สั่นเบาๆ ตอนพิมพ์คำตอบ"), detail: tr("รู้สึกถึงข้อความที่กำลังไหลเข้ามา"), icon: "iphone.radiowaves.left.and.right")
+                    }
+                    Button {
+                        let all: [SoundFX.Sound] = [.send, .reply, .image, .success]
+                        Task { @MainActor in
+                            for snd in all {
+                                SoundFX.shared.play(snd)
+                                try? await Task.sleep(nanoseconds: 700_000_000)
+                            }
+                        }
+                    } label: {
+                        Label(tr("ลองฟังเสียง"), systemImage: "play.circle")
+                    }
+                }
+            } header: {
+                Text(tr("เอฟเฟกต์ (Beta)"))
+            } footer: {
+                Text(tr("ถ้าเปิด \"ลดการเคลื่อนไหว\" ในการตั้งค่า iPhone เอฟเฟกต์ที่ขยับจะปิดเอง เสียงจะเงียบเมื่อเปิดโหมดปิดเสียง"))
             }
 
             Section {

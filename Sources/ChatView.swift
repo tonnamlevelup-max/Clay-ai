@@ -518,6 +518,7 @@ struct ChatView: View {
         let files = pendingFiles
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty else { return }
         haptic()
+        SoundFX.shared.play(.send)
         if chatTheme == .love { heartBurst += 1 }
         input = ""
         pendingImages = []
@@ -564,11 +565,17 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 18) {
             Spacer()
-            ClayMark(size: 54, progress: appeared ? 1 : 0.2, dot: appeared)
-                .frame(width: 54, height: 54)
-                .foregroundStyle(Theme.accent)
-                .colorMultiply(Theme.accent)
-                .opacity(appeared ? 1 : 0)
+            if FX.enabled {
+                TimeOfDayScene(size: 58)
+                    .opacity(appeared ? 1 : 0)
+                    .scaleEffect(appeared ? 1 : 0.85)
+            } else {
+                ClayMark(size: 54, progress: appeared ? 1 : 0.2, dot: appeared)
+                    .frame(width: 54, height: 54)
+                    .foregroundStyle(Theme.accent)
+                    .colorMultiply(Theme.accent)
+                    .opacity(appeared ? 1 : 0)
+            }
             Text(greeting)
                 .font(.system(size: 30, weight: .regular, design: .serif))
                 .foregroundStyle(Theme.textPrimary)

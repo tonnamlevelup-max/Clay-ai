@@ -98,6 +98,8 @@ struct RootView: View {
     @State private var tab: MainTab = .chats
     @ObservedObject private var actions = AppActions.shared
     @ObservedObject private var codeStore = CodeStore.shared
+    @ObservedObject private var browserAgent = BrowserAgent.shared
+    @AppStorage("fxEnabled") private var fxEnabled = true
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// iPad: the chat list stays on the left; the menu button hides or shows it.
     @State private var padSidebar = true
@@ -133,10 +135,16 @@ struct RootView: View {
         }
     }
 
+    /// Clay is doing something for you (browser, Clay Code, Deep Research): glow around the screen.
+    private var isWorking: Bool {
+        browserAgent.isRunning || codeStore.anyRunning || (store.isStreaming && settings.deepResearch)
+    }
+
     var body: some View {
         Group {
             if isPad { padLayout } else { phoneLayout }
         }
+        .overlay { WorkingGlow(active: fxEnabled && isWorking) }
         .onChange(of: actions.pending) {
             // Siri / widget / links always land in the chat tab.
             if actions.pending != nil {
@@ -218,8 +226,13 @@ struct RootView: View {
                 }
                 .background(Theme.background.ignoresSafeArea())
                 .animation(Theme.spring, value: showTabBar)
-                .scaleEffect(1 - 0.04 * progress, anchor: .trailing)
-                .offset(x: 24 * progress)
+                .mask {
+                    RoundedRectangle(cornerRadius: fxEnabled ? 44 * progress : 0, style: .continuous)
+                        .ignoresSafeArea()
+                }
+                .shadow(color: .black.opacity(fxEnabled ? 0.18 * progress : 0), radius: 24)
+                .scaleEffect(1 - (fxEnabled ? 0.09 : 0.04) * progress, anchor: .trailing)
+                .offset(x: (fxEnabled ? 56 : 24) * progress)
                 .allowsHitTesting(!showSidebar)
 
                 if showSidebar {

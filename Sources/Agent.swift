@@ -1198,9 +1198,7 @@ struct AgentActionCard: View {
             if let images = result?.images, !images.isEmpty {
                 ForEach(images) { att in
                     if let img = ImageStore.image(for: att) {
-                        Image(uiImage: img)
-                            .resizable()
-                            .scaledToFit()
+                        revealingImage(img)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .contextMenu {
                                 ShareLink(item: Image(uiImage: img), preview: SharePreview(kind.title, image: Image(uiImage: img))) {
@@ -1220,6 +1218,26 @@ struct AgentActionCard: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.composer))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.composerBorder, lineWidth: 0.5))
         .animation(Theme.quick, value: result)
+    }
+
+    /// A picture that was just made (we showed the sketch) develops out of the dot grid once.
+    @ViewBuilder
+    private func revealingImage(_ img: UIImage) -> some View {
+        let key = "\(messageID)#\(action.index)"
+        if (kind == .image || kind == .imageEdit) && ImageSketchView.starts[key] != nil && !ImageSketchView.revealed.contains(key) {
+            DotRevealImage(image: img)
+                .onAppear {
+                    SoundFX.shared.play(.image)
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 1_600_000_000)
+                        ImageSketchView.revealed.insert(key)
+                    }
+                }
+        } else {
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFit()
+        }
     }
 
     private var standardRow: some View {
@@ -1570,7 +1588,9 @@ struct ImageSketchView: View {
     var editing = false
 
     /// Keeps the start time when the row scrolls off and back on.
-    @MainActor private static var starts: [String: Date] = [:]
+    @MainActor static var starts: [String: Date] = [:]
+    /// Pictures that already played their reveal effect.
+    @MainActor static var revealed: Set<String> = []
     @State private var start = Date()
 
     private let dotBlue = Color(red: 0.36, green: 0.52, blue: 1.0)

@@ -153,12 +153,14 @@ struct VoiceModeView: View {
         }
         .onAppear {
             pulse = true
+            SoundFX.shared.play(.voiceOn)
             UIApplication.shared.isIdleTimerDisabled = true
             startListening()
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             stopAll()
+            SoundFX.shared.play(.voiceOff)
             camera.stop()
         }
         .onChange(of: speech.transcript) {
@@ -196,7 +198,25 @@ struct VoiceModeView: View {
 
     // MARK: Orb
 
+    @ViewBuilder
     private var orb: some View {
+        if FX.enabled {
+            ZStack {
+                LiquidOrb(level: phase == .speaking ? 0.45 : (phase == .listening ? CGFloat(speech.level) : 0.08),
+                          color: Theme.accent, active: phase != .paused, diameter: 190)
+                Image(systemName: icon)
+                    .font(.system(size: 38, weight: .medium))
+                    .foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .shadow(color: .black.opacity(0.2), radius: 6)
+            }
+            .animation(.easeOut(duration: 0.15), value: speech.level)
+        } else {
+            legacyOrb
+        }
+    }
+
+    private var legacyOrb: some View {
         let speed: Double = phase == .speaking ? 0.45 : (phase == .thinking ? 0.7 : 1.3)
         return ZStack {
             Circle()
@@ -501,12 +521,14 @@ struct LiveVoiceView: View {
         }
         .onAppear {
             breathe = true
+            SoundFX.shared.play(.voiceOn)
             UIApplication.shared.isIdleTimerDisabled = true
             connect()
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             live.disconnect()
+            SoundFX.shared.play(.voiceOff)
             camera.stop()
         }
         .sheet(item: $store.composeRequest) { request in
@@ -596,7 +618,26 @@ struct LiveVoiceView: View {
         }
     }
 
+    @ViewBuilder
     private var orb: some View {
+        if FX.enabled {
+            let level = CGFloat(max(live.inputLevel, live.outputLevel))
+            let active = live.state == .ready && !live.isMuted
+            ZStack {
+                LiquidOrb(level: level, color: Theme.accent, active: active || live.state == .connecting, diameter: 190)
+                Image(systemName: icon)
+                    .font(.system(size: 38, weight: .medium))
+                    .foregroundStyle(.white)
+                    .contentTransition(.symbolEffect(.replace))
+                    .shadow(color: .black.opacity(0.2), radius: 6)
+            }
+            .animation(.easeOut(duration: 0.12), value: level)
+        } else {
+            legacyOrb
+        }
+    }
+
+    private var legacyOrb: some View {
         let level = CGFloat(max(live.inputLevel, live.outputLevel))
         let active = live.state == .ready && !live.isMuted
         return ZStack {

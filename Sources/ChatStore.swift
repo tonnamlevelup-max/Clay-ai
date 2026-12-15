@@ -932,6 +932,12 @@ final class ChatStore: ObservableObject {
             if let urlError = error as? URLError, urlError.code == .cancelled { cancelled = true }
         }
 
+        let playError = error != nil && !cancelled
+        let playReply = error == nil
+        Task { @MainActor in
+            if playError { SoundFX.shared.play(.error) }
+            else if playReply && UIApplication.shared.applicationState == .active { SoundFX.shared.play(.reply) }
+        }
         if let error = error, !cancelled {
             let description = error.localizedDescription
             updateMessage(conversationID, messageID) { m in

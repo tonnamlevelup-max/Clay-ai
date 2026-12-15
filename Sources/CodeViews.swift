@@ -318,6 +318,7 @@ struct CodeSessionView: View {
     @State private var showRepoPicker = false
     @State private var pickedRepo: GitHubRepo?
     @State private var confirmSwitch: GitHubRepo??
+    @State private var confetti = 0
     @FocusState private var focused: Bool
 
     struct DiffTarget: Identifiable { let path: String; var id: String { path } }
@@ -357,6 +358,15 @@ struct CodeSessionView: View {
             composer
         }
         .background(Theme.background.ignoresSafeArea())
+        .overlay { ConfettiBurst(trigger: confetti) }
+        .onChange(of: session?.steps.last?.id) {
+            guard let st = session?.steps.last, st.ok else { return }
+            let celebrate = st.icon == "checkmark.seal" || (st.icon == "arrow.triangle.pull" && st.text == tr("เปิด Pull Request แล้ว"))
+            if celebrate {
+                confetti += 1
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        }
         .sheet(item: $diffPath) { t in
             DiffSheet(path: t.path,
                       old: session?.originals[t.path] ?? nil,

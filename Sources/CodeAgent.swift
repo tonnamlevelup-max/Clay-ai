@@ -329,6 +329,7 @@ final class CodeStore: ObservableObject {
     }
 
     func notifyFinished(_ id: UUID, text: String, failed: Bool) {
+        if UIApplication.shared.applicationState == .active { SoundFX.shared.play(failed ? .error : .success) }
         guard UIApplication.shared.applicationState != .active, let s = session(id) else { return }
         let content = UNMutableNotificationContent()
         content.title = (failed ? "⚠️ " : "✅ ") + s.title

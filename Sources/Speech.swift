@@ -32,6 +32,8 @@ enum SpeechLanguage: String, CaseIterable, Identifiable {
 final class SpeechRecognizer: ObservableObject {
     @Published var transcript = ""
     @Published var isRecording = false
+    /// Microphone loudness 0…1 (for the voice orb).
+    @Published var level: Double = 0
     @Published var errorMessage: String?
 
     private let engine = AVAudioEngine()
@@ -91,8 +93,16 @@ final class SpeechRecognizer: ObservableObject {
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                 req.append(buffer)
+                guard let ch = buffer.floatChannelData?[0] else { return }
+                let n = Int(buffer.frameLength)
+                guard n > 0 else { return }
+                var sum: Float = 0
+                var i = 0
+                while i < n { sum += ch[i] * ch[i]; i += 4 }
+                let lvl = Double(min(1, sqrt(sum / Float(max(n / 4, 1))) * 9))
+                DispatchQueue.main.async { self?.level = lvl }
             }
             engine.prepare()
             try engine.start()

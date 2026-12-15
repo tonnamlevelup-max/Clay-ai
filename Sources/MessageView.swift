@@ -34,6 +34,7 @@ struct MessageView: View {
         Group {
             if message.role == .user {
                 userMessage
+                    .modifier(EntranceEffect(isNew: Date().timeIntervalSince(message.createdAt) < 1.2))
             } else {
                 assistantMessage
             }
@@ -130,13 +131,18 @@ struct MessageView: View {
                     }
                     .padding(.vertical, 6)
                 } else if message.thinking.isEmpty {
-                    TypingIndicator()
-                        .padding(.vertical, 6)
+                    if FX.enabled {
+                        ClayThinking().padding(.vertical, 6)
+                    } else {
+                        TypingIndicator().padding(.vertical, 6)
+                    }
                 }
             } else {
-                MessageBodyView(text: message.text, messageID: message.id,
-                                actionResults: message.actionResults, isStreaming: isStreaming,
-                                onOpenArtifact: onOpenArtifact)
+                SmoothStream(text: message.text, streaming: isStreaming) { shownText in
+                    MessageBodyView(text: shownText, messageID: message.id,
+                                    actionResults: message.actionResults, isStreaming: isStreaming,
+                                    onOpenArtifact: onOpenArtifact)
+                }
                     .contentShape(Rectangle())
                     .contextMenu {
                         if !isStreaming {
