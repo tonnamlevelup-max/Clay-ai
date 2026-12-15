@@ -707,6 +707,17 @@ struct AppInfoSettings: View {
             }
 
             Section {
+                Button {
+                    closeSettings()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        UserDefaults.standard.set("", forKey: "whatsNewSeen")
+                    }
+                } label: {
+                    Label(tr("มีอะไรใหม่ใน Clay 10"), systemImage: "sparkles")
+                }
+            }
+
+            Section {
                 Button(tr("แสดงหน้าต้อนรับอีกครั้ง")) {
                     closeSettings()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

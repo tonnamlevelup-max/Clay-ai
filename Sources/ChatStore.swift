@@ -773,6 +773,16 @@ final class ChatStore: ObservableObject {
         let route = settings.route(for: history)
         let model = route.primary
         let isAuto = settings.currentModel.isAuto
+        // Quick question on a fast model: send only the recent part of the chat so the reply starts sooner.
+        var leanNote = ""
+        if isAuto && route.kind == .quick && history.count > 12 {
+            history = Array(history.suffix(12))
+            while let first = history.first, first.role != .user { history.removeFirst() }
+            let summary = conversations[i].contextSummary
+            if !summary.isEmpty {
+                leanNote = "\n\nSummary of the earlier part of this conversation:\n" + summary
+            }
+        }
         let needs = PromptNeeds.detect(history)
         let wantsLocation = settings.locationEnabled && settings.agentEnabled && PromptNeeds.wantsLocation(history)
 
@@ -810,18 +820,22 @@ final class ChatStore: ObservableObject {
         let autoSkills = settings.skillsAuto ? skills.filter { $0.isEnabled && !usedSkillIDs.contains($0.id) } : []
         extras += SkillPrompt.block(active: activeSkills, automatic: autoSkills)
 
-        func label(_ m: ModelOption) -> String { isAuto ? "Auto · \(m.name)" : m.name }
+        func label(_ m: ModelOption, backup: Bool = false) -> String {
+            guard isAuto else { return m.name }
+            return "Auto · \(m.name) · " + (backup ? tr("สำรอง") : route.kind.label)
+        }
 
         func makeRequest(_ m: ModelOption) -> ChatRequest {
             ChatRequest(
                 model: m.id,
                 provider: m.provider,
                 apiKey: settings.apiKey(for: m.provider),
-                system: settings.composedSystemPrompt(for: m, needs: needs) + extras,
+                system: settings.composedSystemPrompt(for: m, needs: needs) + extras + leanNote,
                 messages: history,
                 maxTokens: settings.maxTokens,
                 showThinking: settings.showThinking,
-                webSearch: settings.webSearch && m.provider.supportsWebSearch
+                webSearch: settings.webSearch && m.provider.supportsWebSearch,
+                effort: route.effort
             )
         }
 
@@ -831,8 +845,8 @@ final class ChatStore: ObservableObject {
         if !previousVariants.isEmpty { pendingVariants[messageID] = previousVariants }
 
         let firstRequest = makeRequest(model)
-        let fallbackRequest: ChatRequest? = route.fallback.map { makeRequest($0) }
-        let fallbackLabel: String? = route.fallback.map { label($0) }
+        // Auto mode: up to two backup models, tried in order if one fails before writing anything.
+        let backups: [(ChatRequest, String)] = route.fallbacks.map { (makeRequest($0), label($0, backup: true)) }
 
         isStreaming = true
         streamingMessageID = messageID
@@ -840,13 +854,13 @@ final class ChatStore: ObservableObject {
 
         streamTask = Task { @MainActor [weak self] in
             var request = firstRequest
-            var nextRequest = fallbackRequest
+            var queue = backups
             var failure: Error?
 
             // "Near me", weather, directions: add where the user is (asks for permission the first time).
             if wantsLocation, let place = await LocationProvider.shared.context() {
                 request.system += "\n\n" + place
-                nextRequest?.system += "\n\n" + place
+                for k in queue.indices { queue[k].0.system += "\n\n" + place }
             }
 
             while true {
@@ -882,12 +896,12 @@ final class ChatStore: ObservableObject {
 
                 // Auto mode: if the first model failed before writing anything, quietly try the other one.
                 let wroteNothing = self.message(conversationID, messageID)?.text.isEmpty ?? true
-                if failure != nil, !Task.isCancelled, wroteNothing, let next = nextRequest {
-                    nextRequest = nil
+                if failure != nil, !Task.isCancelled, wroteNothing, !queue.isEmpty {
+                    let (next, nextLabel) = queue.removeFirst()
                     request = next
                     self.updateMessage(conversationID, messageID) { m in
                         m.thinking = ""
-                        m.modelName = fallbackLabel ?? m.modelName
+                        m.modelName = nextLabel
                     }
                     continue
                 }

@@ -247,40 +247,88 @@ final class AppSettings: ObservableObject {
 
     // MARK: - Auto model
 
+    /// What kind of message this is, for Auto mode.
+    enum RouteKind {
+        case quick, general, writing, reasoning, vision, web
+
+        var label: String {
+            switch self {
+            case .quick: return tr("ถามสั้น")
+            case .general: return tr("ทั่วไป")
+            case .writing: return tr("งานเขียน")
+            case .reasoning: return tr("คิดลึก")
+            case .vision: return tr("ดูรูป/ไฟล์")
+            case .web: return tr("ค้นเว็บ")
+            }
+        }
+    }
+
     struct ModelRoute {
         let primary: ModelOption
-        let fallback: ModelOption?
+        /// Tried in order if the one before fails without writing anything.
+        var fallbacks: [ModelOption] = []
+        var kind: RouteKind = .general
+        /// Groq gpt-oss reasoning effort / Gemini thinking budget hint: "low" answers fastest.
+        var effort: String? = nil
+        var fallback: ModelOption? { fallbacks.first }
+    }
+
+    static func classify(_ messages: [ChatMessage], webSearch: Bool) -> RouteKind {
+        let recent = messages.suffix(8)
+        if recent.contains(where: { !$0.images.isEmpty || $0.files.contains { $0.isPDF } }) { return .vision }
+        let text = messages.last(where: { $0.role == .user })?.text ?? ""
+        if webSearch { return .web }
+        if looksComplex(text) { return .reasoning }
+        if looksLikeWriting(text) { return .writing }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count <= 60 && !trimmed.contains("\n") { return .quick }
+        return .general
+    }
+
+    static func looksLikeWriting(_ text: String) -> Bool {
+        let t = text.lowercased()
+        if t.count > 400 { return true }
+        let words = [
+            "เขียน", "แต่ง", "บทความ", "เรียงความ", "เรื่องสั้น", "นิยาย", "กลอน", "สุนทรพจน์", "แคปชั่น", "โพสต์", "สรุป", "แปล", "เรียบเรียง",
+            "รายงาน", "จดหมาย", "อีเมล", "proposal", "essay", "story", "poem", "write", "rewrite", "summar", "translate", "caption",
+            "blog", "article", "email", "letter", "script for", "speech"
+        ]
+        return words.contains { t.contains($0) }
     }
 
     /// Picks the model for the next reply. Only does anything special in Auto mode.
     func route(for messages: [ChatMessage]) -> ModelRoute {
         let chosen = currentModel
-        guard chosen.isAuto else { return ModelRoute(primary: chosen, fallback: nil) }
+        guard chosen.isAuto else { return ModelRoute(primary: chosen) }
 
         let hasGemini = !apiKey(for: .gemini).isEmpty
         let hasGroq = !apiKey(for: .groq).isEmpty
-        let lastText = messages.last(where: { $0.role == .user })?.text ?? ""
-        let needsGemini = webSearch || messages.contains { !$0.images.isEmpty || $0.files.contains { $0.isPDF } }
+        let kind = Self.classify(messages, webSearch: webSearch)
 
-        let primary: ModelOption
-        if needsGemini {
-            primary = hasGemini ? .flashLite : .gptOss120
-        } else if Self.looksComplex(lastText) {
-            primary = hasGroq ? .gptOss120 : .hydrogen
-        } else {
-            primary = hasGemini ? .flashLite : (hasGroq ? .gptOss20 : .flashLite)
+        var order: [ModelOption]
+        var effort: String?
+        switch kind {
+        case .vision:
+            order = [.flashLite, .hydrogen, .gptOss120]
+            if let text = messages.last(where: { $0.role == .user })?.text, Self.looksComplex(text) { order = [.hydrogen, .flashLite, .gptOss120] }
+        case .web:
+            order = [.flashLite, .hydrogen, .gptOss120]
+        case .reasoning:
+            order = hasGroq ? [.gptOss120, .hydrogen, .flashLite] : [.hydrogen, .flashLite]
+        case .writing:
+            order = hasGemini ? [.hydrogen, .gptOss120, .flashLite] : [.gptOss120, .gptOss20]
+        case .quick:
+            order = hasGroq ? [.gptOss20, .flashLite, .gptOss120] : [.flashLite, .hydrogen]
+            effort = "low"
+        case .general:
+            order = hasGemini ? [.flashLite, .gptOss120, .hydrogen] : [.gptOss120, .gptOss20]
         }
-
-        var fallback: ModelOption?
-        switch primary.provider {
-        case .gemini:
-            if hasGroq { fallback = .gptOss120 } else if primary.id != ModelOption.flashLite.id { fallback = .flashLite }
-        case .groq:
-            if hasGemini { fallback = .flashLite }
-        case .anthropic:
-            fallback = nil
-        }
-        return ModelRoute(primary: primary, fallback: fallback)
+        // Only models we have a key for; keep at least one so the user gets a clear "add a key" error.
+        var usable = order.filter { !apiKey(for: $0.provider).isEmpty }
+        if usable.isEmpty { usable = [order[0]] }
+        var seen = Set<String>()
+        usable = usable.filter { seen.insert($0.id).inserted }
+        return ModelRoute(primary: usable[0], fallbacks: Array(usable.dropFirst().prefix(2)), kind: kind, effort: effort)
     }
 
     /// Code, maths or long multi-part questions go to the stronger reasoning model.

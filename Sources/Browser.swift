@@ -8,6 +8,8 @@ import WebKit
 struct BrowserStep: Codable, Hashable {
     var icon: String
     var text: String
+    /// What the page looked like right after this step (for the replay).
+    var shot: ImageAttachment? = nil
 }
 
 /// The AI's web browser: one WKWebView that lives for the whole app session.
@@ -146,6 +148,7 @@ final class BrowserAgent: NSObject, ObservableObject {
             addStep("globe", trf("เปิด %@", url.host ?? start))
             webView.load(URLRequest(url: url))
             await waitForPage()
+            await captureLast()
         } else if webView.url == nil {
             webView.load(URLRequest(url: URL(string: "https://www.google.com")!))
             await waitForPage()
@@ -185,8 +188,10 @@ final class BrowserAgent: NSObject, ObservableObject {
             // Several actions on the same page in one go (e.g. type + press Enter), until the page changes.
             for command in commands.prefix(4) {
                 if cancelled { return stopped() }
-                switch await perform(command, page: page, step: stepNumber, history: &history) {
-                case .finished(let result): return result
+                let outcome = await perform(command, page: page, step: stepNumber, history: &history)
+                await captureLast()
+                switch outcome {
+                case .finished(let result): return RunResult(ok: result.ok, summary: result.summary, steps: steps)
                 case .pageChanged: break
                 case .next: continue
                 }
@@ -617,6 +622,14 @@ final class BrowserAgent: NSObject, ObservableObject {
         return nil
     }
 
+    /// Screenshot for the replay, attached to the newest step.
+    private func captureLast() async {
+        guard !steps.isEmpty, steps[steps.count - 1].shot == nil else { return }
+        let shot = await takeScreenshot()
+        guard !steps.isEmpty, let shot else { return }
+        steps[steps.count - 1].shot = shot
+    }
+
     private func takeScreenshot() async -> ImageAttachment? {
         let config = WKSnapshotConfiguration()
         config.snapshotWidth = NSNumber(value: 600)
@@ -868,27 +881,60 @@ struct BrowserPanel: View {
 
 // MARK: - Steps under a reply
 
-/// "Used the browser (5 steps) ⌄", like Claude.
+/// "Used the browser (5 steps) ⌄", like Claude. Steps with a screenshot open the replay.
 struct BrowserStepsView: View {
     let steps: [BrowserStep]
     var live = false
     @State private var expanded = false
+    @State private var replay: ReplayStart?
+    @ObservedObject private var browser = BrowserAgent.shared
+
+    struct ReplayStart: Identifiable { let index: Int; var id: Int { index } }
+
+    private var shotCount: Int { steps.filter { $0.shot != nil }.count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(Theme.quick) { expanded.toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(trf("ใช้เบราว์เซอร์ (%@ ขั้น)", steps.count))
-                        .font(.footnote.weight(.medium))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .rotationEffect(.degrees(expanded || live ? 180 : 0))
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(Theme.quick) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(trf("ใช้เบราว์เซอร์ (%@ ขั้น)", steps.count))
+                            .font(.footnote.weight(.medium))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .rotationEffect(.degrees(expanded || live ? 180 : 0))
+                    }
+                    .foregroundStyle(Theme.textSecondary)
                 }
-                .foregroundStyle(Theme.textSecondary)
+                .buttonStyle(.plain)
+
+                if shotCount > 0 {
+                    Button {
+                        replay = ReplayStart(index: 0)
+                    } label: {
+                        Label(tr("ย้อนดู"), systemImage: "play.rectangle")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+                if live && browser.isRunning {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        browser.stop()
+                    } label: {
+                        Label(tr("หยุด"), systemImage: "stop.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Capsule().fill(Color.red))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .buttonStyle(.plain)
 
             if expanded || live {
                 VStack(alignment: .leading, spacing: 0) {
@@ -905,11 +951,97 @@ struct BrowserStepsView: View {
                                 .font(.footnote)
                                 .foregroundStyle(Theme.textSecondary)
                                 .padding(.bottom, 8)
+                            Spacer(minLength: 4)
+                            if let shot = step.shot, let img = ImageStore.image(for: shot) {
+                                Button {
+                                    let index = steps.prefix(i + 1).filter { $0.shot != nil }.count - 1
+                                    replay = ReplayStart(index: max(0, index))
+                                } label: {
+                                    Image(uiImage: img)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 46, height: 30)
+                                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(Theme.divider, lineWidth: 0.5))
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.bottom, 6)
+                            }
                         }
                     }
                 }
                 .padding(.leading, 2)
                 .transition(.opacity)
+            }
+        }
+        .fullScreenCover(item: $replay) { start in
+            BrowserReplayView(steps: steps.filter { $0.shot != nil }, start: start.index)
+        }
+    }
+}
+
+/// Swipe through what the AI saw and did, step by step.
+struct BrowserReplayView: View {
+    let steps: [BrowserStep]
+    let start: Int
+    @State private var index = 0
+    @State private var playing = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 14) {
+                HStack {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(Color.white.opacity(0.12)))
+                    }
+                    Spacer()
+                    Text(trf("ขั้นที่ %@ / %@", index + 1, steps.count))
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                    Spacer()
+                    Button { playing.toggle() } label: {
+                        Image(systemName: playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(Color.white.opacity(0.12)))
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+
+                TabView(selection: $index) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                        VStack(spacing: 14) {
+                            if let shot = step.shot, let img = ImageStore.image(for: shot) {
+                                Image(uiImage: img)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .padding(.horizontal, 16)
+                            }
+                            Label(step.text, systemImage: step.icon)
+                                .font(.callout.weight(.medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 20)
+                            Spacer(minLength: 0)
+                        }
+                        .tag(i)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .always))
+            }
+        }
+        .onAppear { index = min(max(0, start), max(0, steps.count - 1)) }
+        .task(id: playing) {
+            guard playing else { return }
+            while playing && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                if !playing { break }
+                withAnimation { index = index + 1 < steps.count ? index + 1 : 0 }
             }
         }
     }

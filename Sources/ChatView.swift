@@ -372,6 +372,16 @@ struct ChatView: View {
             startNewChat()
             input = text
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { send() }
+        case .type:
+            startNewChat()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { AppActions.shared.focusComposer += 1 }
+        case .last:
+            if let latest = store.conversations.filter({ !$0.isIncognito && !$0.messages.isEmpty })
+                .max(by: { $0.updatedAt < $1.updatedAt }) {
+                store.select(latest.id)
+            } else {
+                startNewChat()
+            }
         case .shared:
             guard let shared = SharedInbox.take() else { return }
             startNewChat()

@@ -10,11 +10,15 @@ final class AppActions: ObservableObject {
         case voice
         case ask(String)
         case shared
+        case type
+        case last
     }
 
     @Published var pending: Action?
+    /// Bumped to put the cursor in the chat box (widget "Ask Clay…").
+    @Published var focusComposer = 0
 
-    /// clay://new · clay://voice · clay://ask?text=...
+    /// clay://new · clay://voice · clay://type · clay://last · clay://ask?text=...
     func handle(_ url: URL) {
         guard url.scheme?.lowercased() == "clay" else { return }
         switch (url.host ?? "").lowercased() {
@@ -25,6 +29,10 @@ final class AppActions: ObservableObject {
             pending = .voice
         case "share":
             pending = .shared
+        case "type":
+            pending = .type
+        case "last":
+            pending = .last
         case "ask":
             let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "text" })?.value ?? ""

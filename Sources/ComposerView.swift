@@ -31,6 +31,7 @@ struct ComposerView: View {
     enum AttachPage { case main, more }
     @State private var alertMessage: String?
     @FocusState private var focused: Bool
+    @ObservedObject private var appActions = AppActions.shared
 
     private var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty
@@ -256,6 +257,7 @@ struct ComposerView: View {
             .environmentObject(store)
             .preferredColorScheme(settings.appearance.colorScheme)
         }
+        .onChange(of: appActions.focusComposer) { focused = true }
         .sheet(isPresented: $showConnectors) {
             NavigationStack {
                 ConnectorsView()

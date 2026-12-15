@@ -9,6 +9,8 @@ struct ChatRequest {
     var maxTokens: Int
     var showThinking: Bool
     var webSearch: Bool = false
+    /// "low" = answer fast with little reasoning (Groq gpt-oss, Gemini Flash-Lite). nil = model default.
+    var effort: String? = nil
 }
 
 enum StreamEvent {
@@ -265,12 +267,13 @@ enum AIService {
             if !system.isEmpty { messages.append(["role": "system", "content": system]) }
             messages.append(contentsOf: openAIMessages(req.messages))
 
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "model": req.model,
                 "messages": messages,
                 "stream": true,
                 "max_completion_tokens": min(req.maxTokens, 32000)
             ]
+            if let effort = req.effort, req.model.contains("gpt-oss") { body["reasoning_effort"] = effort }
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
             return r
 
@@ -285,7 +288,10 @@ enum AIService {
             r.setValue(req.apiKey, forHTTPHeaderField: "x-goog-api-key")
 
             var generationConfig: [String: Any] = ["maxOutputTokens": req.maxTokens]
-            if req.showThinking {
+            if req.effort == "low" && req.model.contains("flash-lite") {
+                // Quick question: skip thinking so the first words arrive sooner.
+                generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
+            } else if req.showThinking {
                 generationConfig["thinkingConfig"] = ["includeThoughts": true]
             }
             var body: [String: Any] = [

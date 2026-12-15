@@ -30,6 +30,7 @@ struct AppContainer: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var locked = true
     @State private var showSplash = true
+    @AppStorage("whatsNewSeen") private var whatsNewSeen = ""
     @ObservedObject private var google = GoogleAccount.shared
 
     var body: some View {
@@ -51,6 +52,13 @@ struct AppContainer: View {
                         .transition(.opacity)
                         .zIndex(10)
                 }
+            }
+
+            if settings.hasOnboarded && google.hasAccount && !showSplash
+                && whatsNewSeen != WhatsNewView.version && !(settings.appLockEnabled && locked) {
+                WhatsNewView { withAnimation(.easeOut(duration: 0.35)) { whatsNewSeen = WhatsNewView.version } }
+                    .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                    .zIndex(15)
             }
 
             if showSplash {
