@@ -586,6 +586,7 @@ enum L10n {
         "เปิดกล้อง": "Camera on",
         "ปิดกล้อง": "Camera off",
         "กลับกล้อง": "Flip camera",
+        "ส่งภาพแล้ว %@ ภาพ": "%@ frames sent",
         "กำลังแชร์หน้าจอ · AI เห็นจอของคุณ": "Sharing your screen · the AI can see it",
         "แชร์หน้าจอให้ AI ดู": "Share your screen with the AI",
         "เริ่มแชร์": "Start sharing",

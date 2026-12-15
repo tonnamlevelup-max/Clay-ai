@@ -551,8 +551,13 @@ struct LiveVoiceView: View {
             if screen.isSharing {
                 HStack(spacing: 8) {
                     Circle().fill(Color.red).frame(width: 8, height: 8)
-                    Text(tr("กำลังแชร์หน้าจอ · AI เห็นจอของคุณ"))
-                        .font(.footnote.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(tr("กำลังแชร์หน้าจอ · AI เห็นจอของคุณ"))
+                            .font(.footnote.weight(.semibold))
+                        Text(trf("ส่งภาพแล้ว %@ ภาพ", screen.framesSent))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
                     Button {
                         screen.requestStop()
                     } label: {

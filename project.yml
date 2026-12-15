@@ -19,8 +19,8 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Clay
-        CFBundleShortVersionString: "10.1"
-        CFBundleVersion: "29"
+        CFBundleShortVersionString: "10.1.1"
+        CFBundleVersion: "30"
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:
@@ -73,8 +73,8 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "10.1"
-        CURRENT_PROJECT_VERSION: "29"
+        MARKETING_VERSION: "10.1.1"
+        CURRENT_PROJECT_VERSION: "30"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
@@ -89,8 +89,8 @@ targets:
       path: Widget/Info.plist
       properties:
         CFBundleDisplayName: Clay
-        CFBundleShortVersionString: "10.1"
-        CFBundleVersion: "29"
+        CFBundleShortVersionString: "10.1.1"
+        CFBundleVersion: "30"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -99,8 +99,8 @@ targets:
         PRODUCT_NAME: ClayWidget
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "10.1"
-        CURRENT_PROJECT_VERSION: "29"
+        MARKETING_VERSION: "10.1.1"
+        CURRENT_PROJECT_VERSION: "30"
         SKIP_INSTALL: "YES"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
@@ -116,8 +116,8 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: Clay
-        CFBundleShortVersionString: "10.1"
-        CFBundleVersion: "29"
+        CFBundleShortVersionString: "10.1.1"
+        CFBundleVersion: "30"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: ShareViewController
@@ -134,8 +134,8 @@ targets:
         PRODUCT_NAME: ClayShare
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "10.1"
-        CURRENT_PROJECT_VERSION: "29"
+        MARKETING_VERSION: "10.1.1"
+        CURRENT_PROJECT_VERSION: "30"
         SKIP_INSTALL: "YES"
         APPLICATION_EXTENSION_API_ONLY: "YES"
         CODE_SIGNING_ALLOWED: "NO"
@@ -152,8 +152,8 @@ targets:
       path: BroadcastExtension/Info.plist
       properties:
         CFBundleDisplayName: Clay
-        CFBundleShortVersionString: "10.1"
-        CFBundleVersion: "29"
+        CFBundleShortVersionString: "10.1.1"
+        CFBundleVersion: "30"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
           NSExtensionPrincipalClass: SampleHandler
@@ -164,8 +164,8 @@ targets:
         PRODUCT_NAME: ClayBroadcast
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        MARKETING_VERSION: "10.1"
-        CURRENT_PROJECT_VERSION: "29"
+        MARKETING_VERSION: "10.1.1"
+        CURRENT_PROJECT_VERSION: "30"
         SKIP_INSTALL: "YES"
         APPLICATION_EXTENSION_API_ONLY: "YES"
         CODE_SIGNING_ALLOWED: "NO"
